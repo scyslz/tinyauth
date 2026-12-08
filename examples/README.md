@@ -34,8 +34,10 @@ TINYAUTH_AUTH_ALLOWEDREDIRECTS=https://app.a.com,https://app.b.com
 
 - `ssoDomains` lists the auth entry for each parent domain. Each entry must
   point to the same tinyauth service (shared session database).
-- `allowedRedirects` is the strict allowlist of post-login URLs. The relay
-  accepts only URLs from this list (not arbitrary subdomains).
+- `allowedRedirects` is the strict allowlist of post-login URLs. An entry
+  covers its own hostname and all of its subdomains with a dot boundary:
+  `https://app.b.com` allows `app.b.com` and `*.app.b.com`, but never
+  `evilapp.b.com` or `app.b.com.evil.com`.
 - Tickets are held in memory only: 30 second TTL, single use, never persisted.
 
 ## Nginx

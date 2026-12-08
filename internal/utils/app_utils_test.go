@@ -202,13 +202,18 @@ func TestIsAllowedRedirect(t *testing.T) {
 			expected:    true,
 		},
 		{
+			description: "subdomain of configured entry is allowed",
+			redirectURI: "https://deep.app.a.com",
+			expected:    true,
+		},
+		{
 			description: "suffix attack is not allowed",
 			redirectURI: "https://app.a.com.evil.com",
 			expected:    false,
 		},
 		{
-			description: "prefix attack is not allowed",
-			redirectURI: "https://evil-app.a.com",
+			description: "prefix-like sibling is not allowed",
+			redirectURI: "https://evilapp.a.com",
 			expected:    false,
 		},
 		{
@@ -227,8 +232,8 @@ func TestIsAllowedRedirect(t *testing.T) {
 			expected:    false,
 		},
 		{
-			description: "unconfigured subdomain is not allowed",
-			redirectURI: "https://deep.app.a.com",
+			description: "unconfigured root domain is not allowed",
+			redirectURI: "https://a.com",
 			expected:    false,
 		},
 		{

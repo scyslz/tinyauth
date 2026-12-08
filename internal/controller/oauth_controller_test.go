@@ -411,6 +411,15 @@ func TestOAuthController_isRedirectSafe(t *testing.T) {
 			expected:          false,
 		},
 		{
+			description:       "Subdomain of configured redirect returns true",
+			appURL:            "https://tinyauth.example.com",
+			cookieDomain:      "example.com",
+			subdomainsEnabled: true,
+			allowedRedirects:  []string{"https://app.other.com"},
+			redirectURI:       "https://deep.app.other.com",
+			expected:          true,
+		},
+		{
 			description:       "Userinfo trick against configured redirect returns false",
 			appURL:            "https://tinyauth.example.com",
 			cookieDomain:      "example.com",

@@ -113,9 +113,12 @@ const registrableDomain = (url: URL): string => {
 export const isCrossDomain = (target: URL, appUrl: URL): boolean =>
   registrableDomain(target) !== registrableDomain(appUrl);
 
-// Matches the backend check in utils.IsAllowedRedirect. Exact scheme, hostname
-// and port comparison avoids turning a configured URL into an open redirect.
+// Matches the backend check in utils.IsAllowedRedirect. An entry covers its
+// own hostname and all subdomains with a dot boundary, so https://app.b.com
+// allows app.b.com and *.app.b.com but not evilapp.b.com.
 const isAllowedRedirect = (url: URL, allowedRedirects: string[]): boolean => {
+  const hostname = trimPeriod(url.hostname).toLowerCase();
+
   for (const candidate of allowedRedirects) {
     let allowed: URL;
 
@@ -133,7 +136,9 @@ const isAllowedRedirect = (url: URL, allowedRedirects: string[]): boolean => {
       continue;
     }
 
-    if (trimPeriod(allowed.hostname).toLowerCase() !== trimPeriod(url.hostname).toLowerCase()) {
+    const allowedHost = trimPeriod(allowed.hostname).toLowerCase();
+
+    if (hostname !== allowedHost && !hostname.endsWith("." + allowedHost)) {
       continue;
     }
 

@@ -102,11 +102,13 @@ func GetCookieDomain(appUrl string, subdomainsEnabled bool) (string, error) {
 	return domain, nil
 }
 
-// IsAllowedRedirect reports whether redirectURI exactly matches one of the
-// configured allowed redirect URLs (scheme, hostname and effective port).
-// It deliberately avoids suffix matching so that a configured
-// https://app.example.com never authorizes https://app.example.com.evil.com.
-// Entries in allowed are trusted admin configuration, so IPs are permitted there.
+// IsAllowedRedirect reports whether redirectURI is permitted by one of the
+// configured allowed redirect URLs (scheme and effective port must match).
+//
+// An entry covers its own hostname and all of its subdomains, with a dot
+// boundary: https://app.b.com allows app.b.com and *.app.b.com but never
+// evilapp.b.com or app.b.com.evil.com. Entries in allowed are trusted admin
+// configuration, so IPs are permitted there.
 func IsAllowedRedirect(redirectURI string, allowed []string) bool {
 	u, err := url.Parse(redirectURI)
 
@@ -128,15 +130,13 @@ func IsAllowedRedirect(redirectURI string, allowed []string) bool {
 			continue
 		}
 
-		if au.Scheme != u.Scheme {
+		if au.Scheme != u.Scheme || effectivePort(au) != port {
 			continue
 		}
 
-		if strings.ToLower(strings.TrimSuffix(au.Hostname(), ".")) != hostname {
-			continue
-		}
+		allowedHost := strings.ToLower(strings.TrimSuffix(au.Hostname(), "."))
 
-		if effectivePort(au) == port {
+		if hostname == allowedHost || strings.HasSuffix(hostname, "."+allowedHost) {
 			return true
 		}
 	}
