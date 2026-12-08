@@ -31,6 +31,8 @@ var (
 		"POST /api/oidc/userinfo",
 		"GET /resources",
 		"POST /api/user/login",
+		"GET /api/sso/check",
+		"GET /api/sso/relay",
 		"GET /.well-known/openid-configuration",
 		"GET /.well-known/jwks.json",
 	}

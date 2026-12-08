@@ -33,6 +33,7 @@ func (app *BootstrapApp) setupServices() error {
 		service.NewOIDCService,
 		service.NewSessionsService,
 		service.NewIdentityService,
+		service.NewRelayService,
 	}
 
 	for _, provider := range serviceProvideFor {
@@ -66,6 +67,7 @@ func (app *BootstrapApp) setupServices() error {
 		TailscaleService     *service.TailscaleService
 		SessionsService      *service.SessionsService
 		IdentityService      *service.IdentityService
+		RelayService         *service.RelayService
 	}
 
 	err = app.dig.Invoke(func(i svcInput) error {
@@ -77,6 +79,7 @@ func (app *BootstrapApp) setupServices() error {
 		app.services.tailscaleService = i.TailscaleService
 		app.services.sessionsService = i.SessionsService
 		app.services.identityService = i.IdentityService
+		app.services.relayService = i.RelayService
 		return nil
 	})
 

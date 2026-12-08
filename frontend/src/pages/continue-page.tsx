@@ -10,8 +10,8 @@ import { useAppContext } from "@/context/app-context";
 import { useUserContext } from "@/context/user-context";
 import { Trans, useTranslation } from "react-i18next";
 import { Navigate, useLocation, useNavigate } from "react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useRedirectUri } from "@/lib/hooks/redirect-uri";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRedirectUri, isCrossDomain } from "@/lib/hooks/redirect-uri";
 import {
   searchParamsFromObject,
   useScreenParams,
@@ -48,8 +48,6 @@ export const ContinuePage = () => {
     app.allowedRedirects,
   );
 
-  const urlHref = url?.href;
-
   const hasValidRedirect = valid && allowedProto;
   const showUntrustedWarning =
     hasValidRedirect && !trusted && ui.warningsEnabled;
@@ -62,14 +60,23 @@ export const ContinuePage = () => {
     !showInsecureWarning &&
     isAppLogin;
 
+  const redirectTarget = useMemo(() => {
+    if (!url || !app.ssoEnabled || !isCrossDomain(url, new URL(app.appUrl))) {
+      return url?.href;
+    }
+
+    const params = new URLSearchParams({ redirect_uri: url.href });
+    return `/sso/check?${params.toString()}`;
+  }, [url, app.appUrl, app.ssoEnabled]);
+
   const redirectToTarget = useCallback(() => {
-    if (!urlHref || hasRedirected.current) {
+    if (!redirectTarget || hasRedirected.current) {
       return;
     }
 
     hasRedirected.current = true;
-    window.location.assign(urlHref);
-  }, [urlHref]);
+    window.location.assign(redirectTarget);
+  }, [redirectTarget]);
 
   const handleRedirect = useCallback(() => {
     setIsLoading(true);

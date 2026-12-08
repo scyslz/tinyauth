@@ -144,6 +144,90 @@ func IsAllowedRedirect(redirectURI string, allowed []string) bool {
 	return false
 }
 
+// ExtractRegistrableDomain returns the registrable domain (eTLD+1) of a
+// hostname using the public suffix list. It is used to decide whether two
+// hosts share a parent domain and therefore can share a cookie.
+func ExtractRegistrableDomain(hostname string) (string, error) {
+	hostname = strings.ToLower(strings.TrimSuffix(hostname, "."))
+
+	if net.ParseIP(hostname) != nil {
+		return "", fmt.Errorf("ip addresses are not supported")
+	}
+
+	domain, err := publicsuffix.DomainFromListWithOptions(publicsuffix.DefaultList, hostname, nil)
+	if err != nil {
+		return "", fmt.Errorf("could not determine registrable domain: %w", err)
+	}
+
+	return strings.ToLower(domain), nil
+}
+
+// SameRegistrableDomain reports whether two URLs share the same registrable
+// domain (eTLD+1). Hosts that differ only by subdomain return true.
+func SameRegistrableDomain(a, b string) bool {
+	au, err := url.Parse(a)
+
+	if err != nil || au.Host == "" {
+		return false
+	}
+
+	bu, err := url.Parse(b)
+
+	if err != nil || bu.Host == "" {
+		return false
+	}
+
+	ad, err := ExtractRegistrableDomain(au.Hostname())
+
+	if err != nil {
+		return false
+	}
+
+	bd, err := ExtractRegistrableDomain(bu.Hostname())
+
+	if err != nil {
+		return false
+	}
+
+	return ad == bd
+}
+
+// FindEntryForDomain returns the first configured auth entry whose registrable
+// domain matches the target URL's registrable domain.
+func FindEntryForDomain(target string, entries []string) (string, bool) {
+	targetURL, err := url.Parse(target)
+
+	if err != nil || targetURL.Host == "" {
+		return "", false
+	}
+
+	targetDomain, err := ExtractRegistrableDomain(targetURL.Hostname())
+
+	if err != nil {
+		return "", false
+	}
+
+	for _, entry := range entries {
+		entryURL, err := url.Parse(entry)
+
+		if err != nil || entryURL.Host == "" {
+			continue
+		}
+
+		entryDomain, err := ExtractRegistrableDomain(entryURL.Hostname())
+
+		if err != nil {
+			continue
+		}
+
+		if entryDomain == targetDomain {
+			return entry, true
+		}
+	}
+
+	return "", false
+}
+
 func effectivePort(u *url.URL) string {
 	if u.Port() != "" {
 		return u.Port()

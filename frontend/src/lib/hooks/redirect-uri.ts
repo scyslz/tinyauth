@@ -99,6 +99,20 @@ const effectivePort = (url: URL): string => {
   return url.protocol === "https:" ? "443" : "80";
 }
 
+// Returns the registrable domain (eTLD+1) by stripping subdomains down to the
+// last two labels. Deliberately simple: the full PSL lives on the backend, and
+// this is only used to decide whether to attempt the SSO relay.
+const registrableDomain = (url: URL): string => {
+  const parts = url.hostname.toLowerCase().replace(/\.$/, "").split(".");
+  if (parts.length <= 2) {
+    return parts.join(".");
+  }
+  return parts.slice(-2).join(".");
+};
+
+export const isCrossDomain = (target: URL, appUrl: URL): boolean =>
+  registrableDomain(target) !== registrableDomain(appUrl);
+
 // Matches the backend check in utils.IsAllowedRedirect. Exact scheme, hostname
 // and port comparison avoids turning a configured URL into an open redirect.
 const isAllowedRedirect = (url: URL, allowedRedirects: string[]): boolean => {

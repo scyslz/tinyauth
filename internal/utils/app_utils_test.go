@@ -254,6 +254,82 @@ func TestIsAllowedRedirect(t *testing.T) {
 	})
 }
 
+func TestExtractRegistrableDomain(t *testing.T) {
+	testCases := []struct {
+		description string
+		hostname    string
+		expected    string
+		expectError bool
+	}{
+		{description: "subdomain", hostname: "app.a.com", expected: "a.com"},
+		{description: "deep subdomain", hostname: "deep.app.a.com", expected: "a.com"},
+		{description: "registrable domain", hostname: "a.com", expected: "a.com"},
+		{description: "two-level suffix", hostname: "app.a.co.uk", expected: "a.co.uk"},
+		{description: "case insensitive", hostname: "APP.A.COM", expected: "a.com"},
+		{description: "trailing dot", hostname: "app.a.com.", expected: "a.com"},
+		{description: "ip address", hostname: "10.0.0.1", expectError: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.description, func(t *testing.T) {
+			result, err := utils.ExtractRegistrableDomain(tc.hostname)
+
+			if tc.expectError {
+				assert.Error(t, err)
+				return
+			}
+
+			assert.NoError(t, err)
+			assert.Equal(t, tc.expected, result)
+		})
+	}
+}
+
+func TestSameRegistrableDomain(t *testing.T) {
+	testCases := []struct {
+		description string
+		a           string
+		b           string
+		expected    bool
+	}{
+		{description: "same parent domain", a: "https://app.a.com", b: "https://auth.a.com", expected: true},
+		{description: "deep subdomain", a: "https://deep.app.a.com", b: "https://a.com", expected: true},
+		{description: "different domains", a: "https://app.a.com", b: "https://app.b.com", expected: false},
+		{description: "suffix trick", a: "https://a.com.evil.com", b: "https://a.com", expected: false},
+		{description: "invalid url", a: "not-a-url", b: "https://a.com", expected: false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.description, func(t *testing.T) {
+			assert.Equal(t, tc.expected, utils.SameRegistrableDomain(tc.a, tc.b))
+		})
+	}
+}
+
+func TestFindEntryForDomain(t *testing.T) {
+	entries := []string{"https://auth.a.com", "https://auth.b.com"}
+
+	testCases := []struct {
+		description string
+		target      string
+		expected    string
+		found       bool
+	}{
+		{description: "matches b.com", target: "https://app.b.com", expected: "https://auth.b.com", found: true},
+		{description: "matches a.com", target: "https://deep.app.a.com", expected: "https://auth.a.com", found: true},
+		{description: "no match", target: "https://app.c.com", expected: "", found: false},
+		{description: "invalid target", target: "not-a-url", expected: "", found: false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.description, func(t *testing.T) {
+			entry, found := utils.FindEntryForDomain(tc.target, entries)
+			assert.Equal(t, tc.found, found)
+			assert.Equal(t, tc.expected, entry)
+		})
+	}
+}
+
 func TestParseFileToLine(t *testing.T) {
 	// Normal case
 	content := "user1\nuser2\nuser3"

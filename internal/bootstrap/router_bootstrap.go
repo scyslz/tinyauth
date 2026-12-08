@@ -100,6 +100,7 @@ func (app *BootstrapApp) setupRouter() error {
 		controller.NewResourcesController,
 		controller.NewHealthController,
 		controller.NewWellKnownController,
+		controller.NewRelayController,
 	}
 
 	for _, provider := range controllerProvideFor {
@@ -121,6 +122,7 @@ func (app *BootstrapApp) setupRouter() error {
 		ResourcesController *controller.ResourcesController
 		HealthController    *controller.HealthController
 		WellKnownController *controller.WellKnownController
+		RelayController     *controller.RelayController
 	}
 
 	// force dig to build all controllers and register their routes

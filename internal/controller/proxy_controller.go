@@ -305,7 +305,14 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 		return
 	}
 
-	redirectURL := fmt.Sprintf("%s/login?%s", controller.runtime.AppURL, queries.Encode())
+	loginPath := "/login"
+
+	if controller.config.Auth.SsoEnabled &&
+		!utils.SameRegistrableDomain(queries.Get("redirect_uri"), controller.runtime.AppURL) {
+		loginPath = "/sso/check"
+	}
+
+	redirectURL := fmt.Sprintf("%s%s?%s", controller.runtime.AppURL, loginPath, queries.Encode())
 
 	if !controller.useBrowserResponse(proxyCtx) {
 		c.Header("x-tinyauth-location", redirectURL)

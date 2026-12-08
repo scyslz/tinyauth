@@ -46,6 +46,7 @@ type Services struct {
 	tailscaleService     *service.TailscaleService
 	policyEngine         *service.PolicyEngine
 	sessionsService      *service.SessionsService
+	relayService         *service.RelayService
 }
 
 type Factories struct {

@@ -65,6 +65,7 @@ type ACRApp struct {
 	CookieDomain      string   `json:"cookieDomain"`
 	SubdomainsEnabled bool     `json:"subdomainsEnabled"`
 	AllowedRedirects  []string `json:"allowedRedirects"`
+	SsoEnabled        bool     `json:"ssoEnabled"`
 }
 
 type AppContextResponse struct {
@@ -171,6 +172,7 @@ func (controller *ContextController) appContextHandler(c *gin.Context) {
 			CookieDomain:      controller.runtime.CookieDomain,
 			SubdomainsEnabled: controller.config.Auth.SubdomainsEnabled,
 			AllowedRedirects:  controller.config.Auth.AllowedRedirects,
+			SsoEnabled:        controller.config.Auth.SsoEnabled,
 		},
 	})
 }
