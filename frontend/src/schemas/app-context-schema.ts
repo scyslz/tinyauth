@@ -26,6 +26,7 @@ const appSchema = z.object({
   appUrl: z.string(),
   cookieDomain: z.string(),
   subdomainsEnabled: z.boolean(),
+  allowedRedirects: z.array(z.string()).default([]),
 });
 
 export const appContextSchema = z.object({

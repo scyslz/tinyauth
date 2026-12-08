@@ -164,6 +164,96 @@ func TestGetCookieDomain(t *testing.T) {
 	assert.Equal(t, expected, result)
 }
 
+func TestIsAllowedRedirect(t *testing.T) {
+	allowed := []string{
+		"https://app.a.com",
+		"https://app.b.com:8443",
+		"http://localhost:3000",
+	}
+
+	testCases := []struct {
+		description string
+		redirectURI string
+		expected    bool
+	}{
+		{
+			description: "exact configured URL",
+			redirectURI: "https://app.a.com",
+			expected:    true,
+		},
+		{
+			description: "configured URL with matching implicit port",
+			redirectURI: "https://app.a.com:443",
+			expected:    true,
+		},
+		{
+			description: "configured URL with explicit non-default port",
+			redirectURI: "https://app.b.com:8443",
+			expected:    true,
+		},
+		{
+			description: "case insensitive hostname",
+			redirectURI: "https://APP.A.COM",
+			expected:    true,
+		},
+		{
+			description: "trailing dot in hostname",
+			redirectURI: "https://app.a.com.",
+			expected:    true,
+		},
+		{
+			description: "suffix attack is not allowed",
+			redirectURI: "https://app.a.com.evil.com",
+			expected:    false,
+		},
+		{
+			description: "prefix attack is not allowed",
+			redirectURI: "https://evil-app.a.com",
+			expected:    false,
+		},
+		{
+			description: "scheme mismatch is not allowed",
+			redirectURI: "http://app.a.com",
+			expected:    false,
+		},
+		{
+			description: "port mismatch is not allowed",
+			redirectURI: "https://app.b.com",
+			expected:    false,
+		},
+		{
+			description: "userinfo trick is not allowed",
+			redirectURI: "https://app.a.com@evil.com",
+			expected:    false,
+		},
+		{
+			description: "unconfigured subdomain is not allowed",
+			redirectURI: "https://deep.app.a.com",
+			expected:    false,
+		},
+		{
+			description: "javascript scheme is not allowed",
+			redirectURI: "javascript:alert(1)",
+			expected:    false,
+		},
+		{
+			description: "empty redirect URI",
+			redirectURI: "",
+			expected:    false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.description, func(t *testing.T) {
+			assert.Equal(t, tc.expected, utils.IsAllowedRedirect(tc.redirectURI, allowed))
+		})
+	}
+
+	t.Run("empty allow list rejects everything", func(t *testing.T) {
+		assert.False(t, utils.IsAllowedRedirect("https://app.a.com", nil))
+	})
+}
+
 func TestParseFileToLine(t *testing.T) {
 	// Normal case
 	content := "user1\nuser2\nuser3"

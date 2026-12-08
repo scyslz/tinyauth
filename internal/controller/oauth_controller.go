@@ -325,6 +325,10 @@ func (controller *OAuthController) isOidcRequest(params service.OAuthCallbackPar
 }
 
 func (controller *OAuthController) isRedirectSafe(redirectURI string) bool {
+	if utils.IsAllowedRedirect(redirectURI, controller.config.Auth.AllowedRedirects) {
+		return true
+	}
+
 	v := validators.NewDomainValidator(validators.DomainValidatorOptions{
 		WithPort:       true,
 		WithScheme:     true,

@@ -220,6 +220,7 @@ func TestOAuthController_isRedirectSafe(t *testing.T) {
 		appURL            string
 		cookieDomain      string
 		subdomainsEnabled bool
+		allowedRedirects  []string
 		redirectURI       string
 		expected          bool
 	}
@@ -337,6 +338,87 @@ func TestOAuthController_isRedirectSafe(t *testing.T) {
 			redirectURI:       "https://tinyauth.example.com",
 			expected:          false,
 		},
+		{
+			description:       "Configured redirect on another domain returns true",
+			appURL:            "https://tinyauth.example.com",
+			cookieDomain:      "example.com",
+			subdomainsEnabled: true,
+			allowedRedirects:  []string{"https://app.other.com"},
+			redirectURI:       "https://app.other.com",
+			expected:          true,
+		},
+		{
+			description:       "Configured redirect works with subdomains disabled",
+			appURL:            "https://tinyauth.example.com",
+			cookieDomain:      "example.com",
+			subdomainsEnabled: false,
+			allowedRedirects:  []string{"https://app.other.com"},
+			redirectURI:       "https://app.other.com",
+			expected:          true,
+		},
+		{
+			description:       "Configured redirect is case insensitive",
+			appURL:            "https://tinyauth.example.com",
+			cookieDomain:      "example.com",
+			subdomainsEnabled: true,
+			allowedRedirects:  []string{"https://app.other.com"},
+			redirectURI:       "https://APP.OTHER.COM",
+			expected:          true,
+		},
+		{
+			description:       "Configured redirect with explicit port",
+			appURL:            "https://tinyauth.example.com",
+			cookieDomain:      "example.com",
+			subdomainsEnabled: true,
+			allowedRedirects:  []string{"https://app.other.com:8443"},
+			redirectURI:       "https://app.other.com:8443",
+			expected:          true,
+		},
+		{
+			description:       "Configured redirect with wrong port returns false",
+			appURL:            "https://tinyauth.example.com",
+			cookieDomain:      "example.com",
+			subdomainsEnabled: true,
+			allowedRedirects:  []string{"https://app.other.com:8443"},
+			redirectURI:       "https://app.other.com:9443",
+			expected:          false,
+		},
+		{
+			description:       "Configured redirect with scheme mismatch returns false",
+			appURL:            "https://tinyauth.example.com",
+			cookieDomain:      "example.com",
+			subdomainsEnabled: true,
+			allowedRedirects:  []string{"https://app.other.com"},
+			redirectURI:       "http://app.other.com",
+			expected:          false,
+		},
+		{
+			description:       "Unconfigured domain returns false",
+			appURL:            "https://tinyauth.example.com",
+			cookieDomain:      "example.com",
+			subdomainsEnabled: true,
+			allowedRedirects:  []string{"https://app.other.com"},
+			redirectURI:       "https://app.third.com",
+			expected:          false,
+		},
+		{
+			description:       "Suffix attack against configured redirect returns false",
+			appURL:            "https://tinyauth.example.com",
+			cookieDomain:      "example.com",
+			subdomainsEnabled: true,
+			allowedRedirects:  []string{"https://app.other.com"},
+			redirectURI:       "https://app.other.com.evil.com",
+			expected:          false,
+		},
+		{
+			description:       "Userinfo trick against configured redirect returns false",
+			appURL:            "https://tinyauth.example.com",
+			cookieDomain:      "example.com",
+			subdomainsEnabled: true,
+			allowedRedirects:  []string{"https://app.other.com"},
+			redirectURI:       "https://app.other.com@evil.com",
+			expected:          false,
+		},
 	}
 
 	for _, tc := range tests {
@@ -349,6 +431,7 @@ func TestOAuthController_isRedirectSafe(t *testing.T) {
 			runtime.AppURL = tc.appURL
 			runtime.CookieDomain = tc.cookieDomain
 			cfg.Auth.SubdomainsEnabled = tc.subdomainsEnabled
+			cfg.Auth.AllowedRedirects = tc.allowedRedirects
 
 			ctrl := NewOAuthController(OAuthControllerInput{
 				Log:           log,

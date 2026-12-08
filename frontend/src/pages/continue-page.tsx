@@ -45,6 +45,7 @@ export const ContinuePage = () => {
     app.cookieDomain,
     app.appUrl,
     app.subdomainsEnabled,
+    app.allowedRedirects,
   );
 
   const urlHref = url?.href;

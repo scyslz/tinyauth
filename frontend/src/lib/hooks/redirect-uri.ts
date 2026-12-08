@@ -11,6 +11,7 @@ export const useRedirectUri = (
   cookieDomain: string,
   appUrl: string,
   subdomainsEnabled: boolean,
+  allowedRedirects: string[] = [],
 ): IuseRedirectUri => {
   let isValid = false;
   let isTrusted = false;
@@ -54,7 +55,7 @@ export const useRedirectUri = (
 
   isValid = true;
 
-  if (isTrustedDomain(url, appUrlObj, cookieDomain, subdomainsEnabled)) {
+  if (isTrustedDomain(url, appUrlObj, cookieDomain, subdomainsEnabled, allowedRedirects)) {
     isTrusted = true;
   }
 
@@ -91,12 +92,56 @@ const trimPeriod = (str: string): string => {
   return str
 }
 
+const effectivePort = (url: URL): string => {
+  if (url.port) {
+    return url.port;
+  }
+  return url.protocol === "https:" ? "443" : "80";
+}
+
+// Matches the backend check in utils.IsAllowedRedirect. Exact scheme, hostname
+// and port comparison avoids turning a configured URL into an open redirect.
+const isAllowedRedirect = (url: URL, allowedRedirects: string[]): boolean => {
+  for (const candidate of allowedRedirects) {
+    let allowed: URL;
+
+    try {
+      allowed = new URL(candidate);
+    } catch {
+      continue;
+    }
+
+    if (allowed.protocol !== url.protocol) {
+      continue;
+    }
+
+    if (allowed.username || allowed.password || url.username || url.password) {
+      continue;
+    }
+
+    if (trimPeriod(allowed.hostname).toLowerCase() !== trimPeriod(url.hostname).toLowerCase()) {
+      continue;
+    }
+
+    if (effectivePort(allowed) === effectivePort(url)) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
 export const isTrustedDomain = (
   url: URL,
   appUrl: URL,
   cookieDomain: string,
   subdomainsEnabled: boolean,
+  allowedRedirects: string[] = [],
 ): boolean => {
+  if (isAllowedRedirect(url, allowedRedirects)) {
+    return true;
+  }
+
   if (isIP(url.hostname)) {
     return false;
   }

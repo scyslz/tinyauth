@@ -102,6 +102,60 @@ func GetCookieDomain(appUrl string, subdomainsEnabled bool) (string, error) {
 	return domain, nil
 }
 
+// IsAllowedRedirect reports whether redirectURI exactly matches one of the
+// configured allowed redirect URLs (scheme, hostname and effective port).
+// It deliberately avoids suffix matching so that a configured
+// https://app.example.com never authorizes https://app.example.com.evil.com.
+// Entries in allowed are trusted admin configuration, so IPs are permitted there.
+func IsAllowedRedirect(redirectURI string, allowed []string) bool {
+	u, err := url.Parse(redirectURI)
+
+	if err != nil || u.Host == "" || u.User != nil {
+		return false
+	}
+
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return false
+	}
+
+	hostname := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	port := effectivePort(u)
+
+	for _, candidate := range allowed {
+		au, err := url.Parse(candidate)
+
+		if err != nil || au.Host == "" || au.User != nil {
+			continue
+		}
+
+		if au.Scheme != u.Scheme {
+			continue
+		}
+
+		if strings.ToLower(strings.TrimSuffix(au.Hostname(), ".")) != hostname {
+			continue
+		}
+
+		if effectivePort(au) == port {
+			return true
+		}
+	}
+
+	return false
+}
+
+func effectivePort(u *url.URL) string {
+	if u.Port() != "" {
+		return u.Port()
+	}
+
+	if u.Scheme == "https" {
+		return "443"
+	}
+
+	return "80"
+}
+
 func ParseFileToLine(content string) string {
 	lines := strings.Split(content, "\n")
 	users := make([]string, 0)

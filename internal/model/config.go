@@ -153,6 +153,7 @@ type AuthConfig struct {
 	IP                 IPConfig                  `description:"IP whitelisting config options." yaml:"ip,omitempty"`
 	Users              []string                  `description:"Comma-separated list of users (username:hashed_password)." yaml:"users,omitempty"`
 	SubdomainsEnabled  bool                      `description:"Enable subdomains support." yaml:"subdomainsEnabled,omitempty"`
+	AllowedRedirects   []string                  `description:"Comma-separated list of additional redirect URLs allowed after login." yaml:"allowedRedirects,omitempty"`
 	UserAttributes     map[string]UserAttributes `description:"Map of per-user OIDC attributes (username -> attributes)." yaml:"userAttributes,omitempty"`
 	UsersFile          string                    `description:"Path to the users file." yaml:"usersFile,omitempty"`
 	SecureCookie       bool                      `description:"Enable secure cookies." yaml:"secureCookie,omitempty"`

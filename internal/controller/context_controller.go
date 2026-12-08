@@ -61,9 +61,10 @@ type ACRUI struct {
 }
 
 type ACRApp struct {
-	AppURL            string `json:"appUrl"`
-	CookieDomain      string `json:"cookieDomain"`
-	SubdomainsEnabled bool   `json:"subdomainsEnabled"`
+	AppURL            string   `json:"appUrl"`
+	CookieDomain      string   `json:"cookieDomain"`
+	SubdomainsEnabled bool     `json:"subdomainsEnabled"`
+	AllowedRedirects  []string `json:"allowedRedirects"`
 }
 
 type AppContextResponse struct {
@@ -169,6 +170,7 @@ func (controller *ContextController) appContextHandler(c *gin.Context) {
 			AppURL:            controller.runtime.AppURL,
 			CookieDomain:      controller.runtime.CookieDomain,
 			SubdomainsEnabled: controller.config.Auth.SubdomainsEnabled,
+			AllowedRedirects:  controller.config.Auth.AllowedRedirects,
 		},
 	})
 }
