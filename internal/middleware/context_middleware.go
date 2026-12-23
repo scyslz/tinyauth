@@ -80,7 +80,9 @@ func (m *ContextMiddleware) Middleware() gin.HandlerFunc {
 			return
 		}
 
-		uuid, err := c.Cookie(m.runtime.SessionCookieName)
+		appURL := ResolveAppURL(c, m.runtime.AppURLResolver)
+		sessionCookieName, _ := CookieNames(appURL, m.runtime)
+		uuid, err := c.Cookie(sessionCookieName)
 
 		if err == nil {
 			userContext, err := m.cookieAuth(c, uuid)
@@ -258,10 +260,14 @@ func (m *ContextMiddleware) cookieAuth(c *gin.Context, uuid string) (*model.User
 		return nil, fmt.Errorf("error refreshing session: %w", err)
 	}
 
+	appURL := ResolveAppURL(c, m.runtime.AppURLResolver)
+	sessionCookieName, _ := CookieNames(appURL, m.runtime)
 	cookie := m.auth.CreateCookie(service.CreateCookieParams{
-		Name:      m.runtime.SessionCookieName,
+		Name:      sessionCookieName,
 		Value:     refreshed.UUID,
 		ExpiresAt: time.Unix(refreshed.ExpiresAt, 0),
+		Domain:    appURL.CookieDomain,
+		SetDomain: true,
 	})
 
 	http.SetCookie(c.Writer, cookie)

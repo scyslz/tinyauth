@@ -21,7 +21,9 @@ func TestOIDCService_DecodeIDToken(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	const issuer = "https://tinyauth.example.com"
-	svc := &OIDCService{issuer: issuer, publicKey: &key.PublicKey}
+	resolver, err := model.NewAppURLResolver([]string{issuer}, false)
+	require.NoError(t, err)
+	svc := &OIDCService{resolver: resolver, publicKey: &key.PublicKey}
 	past := jwt.NewNumericDate(time.Now().Add(-time.Hour))
 	future := jwt.NewNumericDate(time.Now().Add(time.Hour))
 

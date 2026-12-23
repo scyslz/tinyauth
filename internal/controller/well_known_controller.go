@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/tinyauthapp/tinyauth/internal/middleware"
+	"github.com/tinyauthapp/tinyauth/internal/model"
 	"github.com/tinyauthapp/tinyauth/internal/service"
 	"go.uber.org/dig"
 )
@@ -44,19 +46,26 @@ type OpenIDConnectConfiguration struct {
 }
 
 type WellKnownController struct {
-	oidc *service.OIDCService
+	oidc     *service.OIDCService
+	resolver *model.AppURLResolver
 }
 
 type WellKnownControllerInput struct {
 	dig.In
 
-	OIDCService *service.OIDCService
-	RouterGroup *gin.RouterGroup `name:"mainRouterGroup"`
+	OIDCService   *service.OIDCService
+	RuntimeConfig *model.RuntimeConfig
+	RouterGroup   *gin.RouterGroup `name:"mainRouterGroup"`
 }
 
 func NewWellKnownController(i WellKnownControllerInput) *WellKnownController {
+	var resolver *model.AppURLResolver
+	if i.RuntimeConfig != nil {
+		resolver = i.RuntimeConfig.AppURLResolver
+	}
 	controller := &WellKnownController{
-		oidc: i.OIDCService,
+		oidc:     i.OIDCService,
+		resolver: resolver,
 	}
 
 	i.RouterGroup.GET("/.well-known/openid-configuration", controller.OpenIDConnectConfiguration)
@@ -64,6 +73,16 @@ func NewWellKnownController(i WellKnownControllerInput) *WellKnownController {
 	i.RouterGroup.GET("/.well-known/webfinger", controller.WebFinger)
 
 	return controller
+}
+
+func (controller *WellKnownController) resolveIssuer(c *gin.Context) string {
+	if controller.resolver != nil {
+		return middleware.ResolveAppURL(c, controller.resolver).Issuer
+	}
+	if controller.oidc != nil {
+		return controller.oidc.GetIssuer()
+	}
+	return ""
 }
 
 func (controller *WellKnownController) OpenIDConnectConfiguration(c *gin.Context) {
@@ -75,7 +94,7 @@ func (controller *WellKnownController) OpenIDConnectConfiguration(c *gin.Context
 		return
 	}
 
-	issuer := controller.oidc.GetIssuer()
+	issuer := controller.resolveIssuer(c)
 	c.JSON(200, OpenIDConnectConfiguration{
 		Issuer:                                 issuer,
 		AuthorizationEndpoint:                  fmt.Sprintf("%s/authorize", issuer),
@@ -146,7 +165,7 @@ func (controller *WellKnownController) WebFinger(c *gin.Context) {
 	rel := c.Request.URL.Query()["rel"]
 
 	if controller.oidc != nil && (len(rel) == 0 || slices.Contains(rel, OpenIDConnectRel)) {
-		res.Links = append(res.Links, WebfingerResponseLink{Rel: OpenIDConnectRel, Href: controller.oidc.GetIssuer()})
+		res.Links = append(res.Links, WebfingerResponseLink{Rel: OpenIDConnectRel, Href: controller.resolveIssuer(c)})
 	}
 
 	c.JSON(200, res)

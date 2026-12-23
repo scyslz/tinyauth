@@ -8,6 +8,8 @@ import (
 
 type RuntimeConfig struct {
 	AppURL                   string
+	AppURLs                  []string
+	AppURLResolver           *AppURLResolver
 	UUID                     string
 	CookieDomain             string
 	SessionCookieName        string

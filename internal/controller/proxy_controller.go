@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/tinyauthapp/tinyauth/internal/middleware"
 	"github.com/tinyauthapp/tinyauth/internal/model"
 	"github.com/tinyauthapp/tinyauth/internal/service"
 	"github.com/tinyauthapp/tinyauth/internal/utils"
@@ -60,6 +61,7 @@ type ProxyContext struct {
 type ProxyController struct {
 	log          *logger.Logger
 	runtime      *model.RuntimeConfig
+	resolver     *model.AppURLResolver
 	config       *model.Config
 	acls         *service.AccessControlsService
 	auth         *service.AuthService
@@ -82,6 +84,7 @@ func NewProxyController(i ProxyControllerInput) *ProxyController {
 	controller := &ProxyController{
 		log:          i.Log,
 		runtime:      i.RuntimeConfig,
+		resolver:     i.RuntimeConfig.AppURLResolver,
 		config:       i.Config,
 		acls:         i.ACLsService,
 		auth:         i.AuthService,
@@ -305,7 +308,8 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 		return
 	}
 
-	redirectURL := fmt.Sprintf("%s/login?%s", controller.runtime.AppURL, queries.Encode())
+	appURL := middleware.ResolveAppURL(c, controller.resolver)
+	redirectURL := fmt.Sprintf("%s/login?%s", appURL.AppURL, queries.Encode())
 
 	if !controller.useBrowserResponse(proxyCtx) {
 		c.Header("x-tinyauth-location", redirectURL)
@@ -341,7 +345,7 @@ func (controller *ProxyController) setHeaders(c *gin.Context, acls *model.App) {
 }
 
 func (controller *ProxyController) handleError(c *gin.Context, proxyCtx ProxyContext) {
-	redirectURL := fmt.Sprintf("%s/error", controller.runtime.AppURL)
+	redirectURL := fmt.Sprintf("%s/error", middleware.ResolveAppURL(c, controller.resolver).AppURL)
 
 	if !controller.useBrowserResponse(proxyCtx) {
 		c.Header("x-tinyauth-location", redirectURL)

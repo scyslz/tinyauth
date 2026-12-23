@@ -134,6 +134,8 @@ type AuthorizeRequest struct {
 	CodeChallengeMethod string `form:"code_challenge_method" json:"code_challenge_method" url:"code_challenge_method"`
 	Prompt              string `form:"prompt" json:"prompt" url:"prompt"`
 	MaxAge              string `form:"max_age" json:"max_age" url:"max_age"`
+	// Issuer is injected from the verified request host, never from client input.
+	Issuer string `form:"-" json:"-" url:"-"`
 }
 
 type AuthorizeCodeEntry struct {
@@ -143,6 +145,7 @@ type AuthorizeCodeEntry struct {
 	ClientID      string
 	Nonce         string
 	CodeChallenge string
+	Issuer        string
 	Userinfo      Userinfo
 	AuthTime      time.Time
 }
@@ -160,7 +163,7 @@ type OIDCService struct {
 	clients    map[string]model.OIDCClientConfig
 	privateKey *rsa.PrivateKey
 	publicKey  *rsa.PublicKey
-	issuer     string
+	resolver   *model.AppURLResolver
 
 	caches struct {
 		code      *cache.CacheStore[AuthorizeCodeEntry]
@@ -189,18 +192,24 @@ func NewOIDCService(i OIDCServiceInput) (*OIDCService, error) {
 		return nil, nil
 	}
 
-	// Ensure issuer is https
-	uissuer, err := url.Parse(i.Runtime.AppURL)
-
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse app url: %w", err)
+	// Ensure every configured issuer is https and normalized
+	resolver := i.Runtime.AppURLResolver
+	if resolver == nil {
+		r, err := model.NewAppURLResolver([]string{i.Runtime.AppURL}, i.Config.Auth.SubdomainsEnabled)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse app url: %w", err)
+		}
+		resolver = r
 	}
-
-	if uissuer.Scheme != "https" {
-		return nil, errors.New("issuer must be https")
+	for _, ctx := range resolver.All() {
+		uissuer, err := url.Parse(ctx.Issuer)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse app url: %w", err)
+		}
+		if uissuer.Scheme != "https" {
+			return nil, errors.New("issuer must be https")
+		}
 	}
-
-	issuer := fmt.Sprintf("%s://%s", uissuer.Scheme, uissuer.Host)
 
 	// Create/load private and public keys
 	if strings.TrimSpace(i.Config.OIDC.PrivateKeyPath) == "" ||
@@ -341,7 +350,7 @@ func NewOIDCService(i OIDCServiceInput) (*OIDCService, error) {
 		clients:    clients,
 		privateKey: privateKey,
 		publicKey:  rPublicKey,
-		issuer:     issuer,
+		resolver:   resolver,
 	}
 
 	// Remove consents for clients that are no longer configured
@@ -381,8 +390,21 @@ func NewOIDCService(i OIDCServiceInput) (*OIDCService, error) {
 	return service, nil
 }
 
+// GetIssuer returns the default (legacy) issuer.
 func (service *OIDCService) GetIssuer() string {
-	return service.issuer
+	if service.resolver != nil {
+		return service.resolver.Default().Issuer
+	}
+	return ""
+}
+
+// ResolveIssuer validates that issuer is one of the configured URLs and
+// returns its canonical form. Unconfigured issuers are never signed.
+func (service *OIDCService) ResolveIssuer(issuer string) (string, error) {
+	if service.resolver == nil || !service.resolver.IsAllowedIssuer(issuer) {
+		return "", fmt.Errorf("unconfigured issuer: %s", issuer)
+	}
+	return issuer, nil
 }
 
 func (service *OIDCService) GetClient(id string) (model.OIDCClientConfig, bool) {
@@ -455,6 +477,7 @@ func (service *OIDCService) CreateCode(req AuthorizeRequest, userContext model.U
 		RedirectURI: req.RedirectURI,
 		ClientID:    req.ClientID,
 		Nonce:       req.Nonce,
+		Issuer:      req.Issuer,
 		Userinfo:    userinfo,
 		AuthTime:    userContext.AuthTime,
 	}
@@ -523,7 +546,7 @@ func (service *OIDCService) ValidateGrantType(grantType string) error {
 	return nil
 }
 
-func (service *OIDCService) GetCodeEntry(codeHash string, clientId string) (*AuthorizeCodeEntry, bool) {
+func (service *OIDCService) GetCodeEntry(codeHash string, clientId string, issuer string) (*AuthorizeCodeEntry, bool) {
 	var entry AuthorizeCodeEntry
 	var ok bool
 
@@ -534,7 +557,7 @@ func (service *OIDCService) GetCodeEntry(codeHash string, clientId string) (*Aut
 			return
 		}
 
-		if entry.ClientID != clientId {
+		if entry.ClientID != clientId || entry.Issuer != issuer {
 			ok = false
 			return
 		}
@@ -556,9 +579,13 @@ type generateIDTokenParmas struct {
 	nonce    string
 	sub      string
 	userinfo UserinfoClaims
+	issuer   string
 }
 
 func (service *OIDCService) generateIDToken(params generateIDTokenParmas) (string, error) {
+	if _, err := service.ResolveIssuer(params.issuer); err != nil {
+		return "", err
+	}
 	createdAt := time.Now().UTC()
 	expiresAt := createdAt.Add(time.Duration(service.config.Auth.SessionExpiry) * time.Second)
 
@@ -578,7 +605,7 @@ func (service *OIDCService) generateIDToken(params generateIDTokenParmas) (strin
 	}, &jose.SignerOptions{
 		ExtraHeaders: map[jose.HeaderKey]any{
 			"typ": "jwt",
-			"jku": fmt.Sprintf("%s/.well-known/jwks.json", service.issuer),
+			"jku": fmt.Sprintf("%s/.well-known/jwks.json", params.issuer),
 			"kid": base64.URLEncoding.EncodeToString(hasher.Sum(nil)),
 		},
 	})
@@ -591,7 +618,7 @@ func (service *OIDCService) generateIDToken(params generateIDTokenParmas) (strin
 		UserinfoClaims: params.userinfo,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   params.sub,
-			Issuer:    service.issuer,
+			Issuer:    params.issuer,
 			Audience:  jwt.ClaimStrings{params.client.ClientID},
 			IssuedAt:  jwt.NewNumericDate(createdAt),
 			ExpiresAt: jwt.NewNumericDate(expiresAt),
@@ -628,6 +655,7 @@ type GenerateAccessTokenParams struct {
 	Ctx       context.Context
 	Client    *model.OIDCClientConfig
 	CodeEntry *AuthorizeCodeEntry
+	Issuer    string
 }
 
 func (service *OIDCService) GenerateAccessToken(params GenerateAccessTokenParams) (*TokenResponse, error) {
@@ -638,6 +666,7 @@ func (service *OIDCService) GenerateAccessToken(params GenerateAccessTokenParams
 		nonce:    params.CodeEntry.Nonce,
 		sub:      params.CodeEntry.Userinfo.Subject,
 		userinfo: userinfo.ToClaims(),
+		issuer:   params.Issuer,
 	})
 
 	if err != nil {
@@ -692,7 +721,10 @@ func (service *OIDCService) GenerateAccessToken(params GenerateAccessTokenParams
 	return &tokenResponse, nil
 }
 
-func (service *OIDCService) RefreshAccessToken(ctx context.Context, refreshToken string, clientId string) (*TokenResponse, error) {
+func (service *OIDCService) RefreshAccessToken(ctx context.Context, refreshToken string, clientId string, issuer string) (*TokenResponse, error) {
+	if _, err := service.ResolveIssuer(issuer); err != nil {
+		return nil, err
+	}
 	store, err := service.storeFactory.ProvideStore()
 
 	if err != nil {
@@ -730,6 +762,7 @@ func (service *OIDCService) RefreshAccessToken(ctx context.Context, refreshToken
 		nonce:    entry.Nonce,
 		sub:      entry.Sub,
 		userinfo: userinfo.ToClaims(),
+		issuer:   issuer,
 	})
 
 	if err != nil {
@@ -1045,7 +1078,6 @@ func (service *OIDCService) DecodeIDToken(tokenStr string, withExpiration bool) 
 
 	opts := []jwt.ParserOption{
 		jwt.WithValidMethods([]string{"RS256"}),
-		jwt.WithIssuer(service.issuer),
 	}
 
 	if withExpiration {
@@ -1066,6 +1098,15 @@ func (service *OIDCService) DecodeIDToken(tokenStr string, withExpiration bool) 
 
 	if !token.Valid {
 		return nil, fmt.Errorf("invalid id token")
+	}
+
+	// The token issuer must be one of the configured issuers; an unconfigured
+	// issuer is never accepted.
+	if claims.Issuer == "" {
+		return nil, fmt.Errorf("failed to parse id token: %w", jwt.ErrTokenRequiredClaimMissing)
+	}
+	if _, err := service.ResolveIssuer(claims.Issuer); err != nil {
+		return nil, fmt.Errorf("failed to parse id token: %w", errors.Join(jwt.ErrTokenInvalidIssuer, err))
 	}
 
 	return &claims, nil

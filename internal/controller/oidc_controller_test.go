@@ -296,6 +296,7 @@ func TestOIDCController(t *testing.T) {
 			middlewares: []gin.HandlerFunc{contextMiddleware},
 			run: func(t *testing.T, router *gin.Engine, recorder *httptest.ResponseRecorder) {
 				ticket := oidcService.CreateAuthorizeRequestTicket(service.AuthorizeRequest{
+				Issuer: oidcService.GetIssuer(),
 					ClientID:     "trusted-client-id",
 					ResponseType: "code",
 					Scope:        "openid",
@@ -402,6 +403,7 @@ func TestOIDCController(t *testing.T) {
 				require.NoError(t, err)
 
 				ticket := oidcService.CreateAuthorizeRequestTicket(service.AuthorizeRequest{
+				Issuer: oidcService.GetIssuer(),
 					Scope:        "openid profile",
 					ResponseType: "code",
 					ClientID:     "some-client-id",
@@ -426,6 +428,7 @@ func TestOIDCController(t *testing.T) {
 				require.NoError(t, store.DeleteOIDCConsentByClientID(ctx, "some-client-id"))
 
 				ticket := oidcService.CreateAuthorizeRequestTicket(service.AuthorizeRequest{
+				Issuer: oidcService.GetIssuer(),
 					Scope:        "openid profile",
 					ResponseType: "code",
 					ClientID:     "some-client-id",
@@ -449,6 +452,7 @@ func TestOIDCController(t *testing.T) {
 				require.NoError(t, store.DeleteOIDCConsentByClientID(ctx, "trusted-client-id"))
 
 				ticket := oidcService.CreateAuthorizeRequestTicket(service.AuthorizeRequest{
+				Issuer: oidcService.GetIssuer(),
 					Scope:        "openid profile",
 					ResponseType: "code",
 					ClientID:     "trusted-client-id",
@@ -480,6 +484,7 @@ func TestOIDCController(t *testing.T) {
 				require.NoError(t, err)
 
 				ticket := oidcService.CreateAuthorizeRequestTicket(service.AuthorizeRequest{
+				Issuer: oidcService.GetIssuer(),
 					Scope:        "openid profile",
 					ResponseType: "code",
 					ClientID:     "some-client-id",
@@ -507,6 +512,7 @@ func TestOIDCController(t *testing.T) {
 				require.NoError(t, err)
 
 				ticket := oidcService.CreateAuthorizeRequestTicket(service.AuthorizeRequest{
+				Issuer: oidcService.GetIssuer(),
 					Scope:        "openid profile",
 					ResponseType: "code",
 					ClientID:     "some-client-id",
@@ -534,6 +540,7 @@ func TestOIDCController(t *testing.T) {
 				require.NoError(t, err)
 
 				ticket := oidcService.CreateAuthorizeRequestTicket(service.AuthorizeRequest{
+				Issuer: oidcService.GetIssuer(),
 					Scope:        "openid profile",
 					ResponseType: "code",
 					ClientID:     "some-client-id",
@@ -563,6 +570,7 @@ func TestOIDCController(t *testing.T) {
 				require.NoError(t, err)
 
 				ticket := oidcService.CreateAuthorizeRequestTicket(service.AuthorizeRequest{
+				Issuer: oidcService.GetIssuer(),
 					Scope:        "openid profile",
 					ResponseType: "code",
 					ClientID:     "some-client-id",
@@ -675,6 +683,7 @@ func TestOIDCController(t *testing.T) {
 			middlewares: []gin.HandlerFunc{authedUser},
 			run: func(t *testing.T, router *gin.Engine, recorder *httptest.ResponseRecorder) {
 				ticket := oidcService.CreateAuthorizeRequestTicket(service.AuthorizeRequest{
+				Issuer: oidcService.GetIssuer(),
 					Scope:        "openid profile",
 					ResponseType: "code",
 					ClientID:     "some-client-id",
@@ -704,6 +713,7 @@ func TestOIDCController(t *testing.T) {
 			middlewares: []gin.HandlerFunc{authedUser},
 			run: func(t *testing.T, router *gin.Engine, recorder *httptest.ResponseRecorder) {
 				ticket := oidcService.CreateAuthorizeRequestTicket(service.AuthorizeRequest{
+				Issuer: oidcService.GetIssuer(),
 					Scope:        "openid",
 					ResponseType: "code",
 					ClientID:     "some-client-id",
@@ -728,6 +738,7 @@ func TestOIDCController(t *testing.T) {
 			middlewares: []gin.HandlerFunc{authedUser},
 			run: func(t *testing.T, router *gin.Engine, recorder *httptest.ResponseRecorder) {
 				ticket := oidcService.CreateAuthorizeRequestTicket(service.AuthorizeRequest{
+				Issuer: oidcService.GetIssuer(),
 					Scope:        "openid",
 					ResponseType: "code",
 					ClientID:     "unknown-client",
@@ -891,6 +902,7 @@ func TestOIDCController(t *testing.T) {
 			middlewares: []gin.HandlerFunc{contextMiddleware},
 			run: func(t *testing.T, router *gin.Engine, recorder *httptest.ResponseRecorder) {
 				code, err := oidcService.CreateCode(service.AuthorizeRequest{
+					Issuer:       oidcService.GetIssuer(),
 					Scope:        "openid profile email",
 					ResponseType: "code",
 					ClientID:     "some-client-id",
@@ -1345,14 +1357,15 @@ func TestOIDCController(t *testing.T) {
 								Username:       tc.username,
 							},
 						}
-						code, err := oidcService.CreateCode(service.AuthorizeRequest{Scope: "openid", ClientID: client.ClientID}, user)
+						code, err := oidcService.CreateCode(service.AuthorizeRequest{Scope: "openid", ClientID: client.ClientID, Issuer: issuer}, user)
 						require.NoError(t, err)
-						entry, ok := oidcService.GetCodeEntry(oidcService.Hash(code), client.ClientID)
+						entry, ok := oidcService.GetCodeEntry(oidcService.Hash(code), client.ClientID, issuer)
 						require.True(t, ok)
 						tokens, err := oidcService.GenerateAccessToken(service.GenerateAccessTokenParams{
 							Ctx:       t.Context(),
 							Client:    &client,
 							CodeEntry: entry,
+							Issuer:    issuer,
 						})
 						require.NoError(t, err)
 
@@ -1523,6 +1536,7 @@ func TestOIDCController_LinkedLocalIdentity(t *testing.T) {
 			require.NoError(t, err)
 
 			ticket := oidc.CreateAuthorizeRequestTicket(service.AuthorizeRequest{
+				Issuer: oidc.GetIssuer(),
 				Scope:        "openid profile",
 				ResponseType: "code",
 				ClientID:     "some-client-id",
@@ -1563,7 +1577,7 @@ func TestOIDCController_LinkedLocalIdentity(t *testing.T) {
 			code := redirect.Query().Get("code")
 			require.NotEmpty(t, code)
 
-			entry, ok := oidc.GetCodeEntry(oidc.Hash(code), "some-client-id")
+			entry, ok := oidc.GetCodeEntry(oidc.Hash(code), "some-client-id", oidc.GetIssuer())
 			require.True(t, ok)
 			assert.Equal(t, "9608f7b6-a01a-545b-bf97-3ebd86a20feb", entry.Userinfo.Subject)
 			assert.Equal(t, "admin", entry.Userinfo.PreferredUsername)

@@ -17,6 +17,7 @@ import (
 	"github.com/google/go-querystring/query"
 	"go.uber.org/dig"
 
+	"github.com/tinyauthapp/tinyauth/internal/middleware"
 	"github.com/tinyauthapp/tinyauth/internal/model"
 	"github.com/tinyauthapp/tinyauth/internal/service"
 	"github.com/tinyauthapp/tinyauth/internal/utils/logger"
@@ -33,10 +34,11 @@ type authorizeErrorParams struct {
 }
 
 type OIDCController struct {
-	log     *logger.Logger
-	oidc    *service.OIDCService
-	runtime *model.RuntimeConfig
-	session *service.SessionsService
+	log      *logger.Logger
+	oidc     *service.OIDCService
+	runtime  *model.RuntimeConfig
+	session  *service.SessionsService
+	resolver *model.AppURLResolver
 }
 
 type AuthorizeCallback struct {
@@ -109,10 +111,11 @@ type OIDCControllerInput struct {
 
 func NewOIDCController(i OIDCControllerInput) *OIDCController {
 	controller := &OIDCController{
-		log:     i.Log,
-		oidc:    i.OIDCService,
-		session: i.SessionsService,
-		runtime: i.RuntimeConfig,
+		log:      i.Log,
+		oidc:     i.OIDCService,
+		session:  i.SessionsService,
+		runtime:  i.RuntimeConfig,
+		resolver: i.RuntimeConfig.AppURLResolver,
 	}
 
 	i.MainRouter.POST("/authorize", controller.authorize)
@@ -285,7 +288,7 @@ func (controller *OIDCController) authorize(c *gin.Context) {
 		return
 	}
 
-	redirectUrl := fmt.Sprintf("%s/oidc/authorize?%s", controller.oidc.GetIssuer(), queries.Encode())
+	redirectUrl := fmt.Sprintf("%s/oidc/authorize?%s", req.Issuer, queries.Encode())
 	c.Redirect(http.StatusFound, redirectUrl)
 }
 
@@ -333,7 +336,7 @@ func (controller *OIDCController) skipConsent(c *gin.Context) {
 
 	authorizeReq, ok := controller.oidc.GetAuthorizeRequestByTicket(req.OIDCTicket)
 
-	if !ok {
+	if !ok || authorizeReq.Issuer != middleware.ResolveAppURL(c, controller.resolver).Issuer {
 		c.JSON(200, SkipConsentResponse{
 			SkipConsent: false,
 		})
@@ -431,7 +434,7 @@ func (controller *OIDCController) authorizeComplete(c *gin.Context) {
 
 	authorizeReq, ok := controller.oidc.GetAuthorizeRequestByTicket(req.Ticket)
 
-	if !ok {
+	if !ok || authorizeReq.Issuer != middleware.ResolveAppURL(c, controller.resolver).Issuer {
 		controller.authorizeError(c, authorizeErrorParams{
 			err:          errors.New("authorize request not found for ticket"),
 			reason:       "Invalid or expired ticket",
@@ -538,6 +541,8 @@ func (controller *OIDCController) token(c *gin.Context) {
 		return
 	}
 
+	issuer := middleware.ResolveAppURL(c, controller.resolver).Issuer
+
 	var req TokenRequest
 
 	err := c.Bind(&req)
@@ -609,7 +614,7 @@ func (controller *OIDCController) token(c *gin.Context) {
 
 	switch req.GrantType {
 	case "authorization_code":
-		entry, ok := controller.oidc.GetCodeEntry(controller.oidc.Hash(req.Code), client.ClientID)
+		entry, ok := controller.oidc.GetCodeEntry(controller.oidc.Hash(req.Code), client.ClientID, issuer)
 
 		if !ok {
 			// ensure no code reuse
@@ -659,6 +664,7 @@ func (controller *OIDCController) token(c *gin.Context) {
 			Ctx:       c,
 			Client:    &client,
 			CodeEntry: entry,
+			Issuer:    issuer,
 		})
 
 		if err != nil {
@@ -671,7 +677,7 @@ func (controller *OIDCController) token(c *gin.Context) {
 
 		tokenResponse = *tokenRes
 	case "refresh_token":
-		tokenRes, err := controller.oidc.RefreshAccessToken(c, req.RefreshToken, creds.ClientID)
+		tokenRes, err := controller.oidc.RefreshAccessToken(c, req.RefreshToken, creds.ClientID, issuer)
 
 		if err != nil {
 			if errors.Is(err, service.ErrTokenExpired) {
@@ -810,6 +816,8 @@ func (controller *OIDCController) endSession(c *gin.Context) {
 
 	var req EndSessionRequest
 
+	issuer := middleware.ResolveAppURL(c, controller.resolver).Issuer
+
 	err := c.Bind(&req)
 	if err != nil {
 		controller.log.App.Warn().Err(err).Msg("Failed to bind token request")
@@ -908,13 +916,13 @@ func (controller *OIDCController) endSession(c *gin.Context) {
 			} else {
 				controller.log.App.Warn().Str("clientId", req.ClientID).Msg("Client not found for post logout redirect URI")
 			}
-			c.Redirect(http.StatusFound, fmt.Sprintf("%s/logout?logout_reason=oidc", controller.oidc.GetIssuer()))
+			c.Redirect(http.StatusFound, fmt.Sprintf("%s/logout?logout_reason=oidc", issuer))
 			return
 		}
 
 		if !slices.Contains(client.TrustedPostLogoutRedirectURIs, req.PostLogoutRedirectURI) {
 			controller.log.App.Warn().Str("client_id", client.ClientID).Str("post_logout_redirect_uri", req.PostLogoutRedirectURI).Msg("Post logout redirect URI not trusted")
-			c.Redirect(http.StatusFound, fmt.Sprintf("%s/logout?logout_reason=oidc", controller.oidc.GetIssuer()))
+			c.Redirect(http.StatusFound, fmt.Sprintf("%s/logout?logout_reason=oidc", issuer))
 			return
 		}
 
@@ -955,13 +963,13 @@ func (controller *OIDCController) endSession(c *gin.Context) {
 		return
 	}
 
-	c.Redirect(http.StatusFound, fmt.Sprintf("%s/logout?logout_reason=oidc", controller.oidc.GetIssuer()))
+	c.Redirect(http.StatusFound, fmt.Sprintf("%s/logout?logout_reason=oidc", issuer))
 }
 
 func (controller *OIDCController) humanError(c *gin.Context, reason string) {
-	base := controller.runtime.AppURL
+	base := middleware.ResolveAppURL(c, controller.resolver).AppURL
 
-	if controller.oidc != nil {
+	if base == "" && controller.oidc != nil {
 		base = controller.oidc.GetIssuer()
 	}
 
@@ -1021,7 +1029,7 @@ func (controller *OIDCController) authorizeError(c *gin.Context, params authoriz
 	redirectUrl := ""
 
 	if controller.oidc != nil {
-		redirectUrl = fmt.Sprintf("%s/error?%s", controller.oidc.GetIssuer(), queries.Encode())
+		redirectUrl = fmt.Sprintf("%s/error?%s", middleware.ResolveAppURL(c, controller.resolver).Issuer, queries.Encode())
 	} else {
 		redirectUrl = fmt.Sprintf("%s/error?%s", controller.runtime.AppURL, queries.Encode())
 	}
@@ -1047,12 +1055,18 @@ func (controller *OIDCController) resolveAuthorizeRequest(c *gin.Context) (*serv
 	}
 
 	if requestObject != nil {
+		requestObject.Issuer = middleware.ResolveAppURL(c, controller.resolver).Issuer
 		return requestObject, nil
 	}
 
 	// step 2: by default we assume normal GET query parameters
 	// step 3: if it's a POST request, we try form parameters
-	return controller.resolveNormalParams(c)
+	req, err := controller.resolveNormalParams(c)
+	if err != nil {
+		return nil, err
+	}
+	req.Issuer = middleware.ResolveAppURL(c, controller.resolver).Issuer
+	return req, nil
 }
 
 func (controller *OIDCController) resolveRequestObject(c *gin.Context) (*service.AuthorizeRequest, error) {

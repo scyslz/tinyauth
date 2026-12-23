@@ -196,6 +196,10 @@ func CreateTestConfigs(t *testing.T) (model.Config, model.RuntimeConfig) {
 	passwd, err := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.DefaultCost)
 	require.NoError(t, err)
 
+	resolver, err := model.NewAppURLResolver([]string{"https://tinyauth.example.com"}, true)
+	require.NoError(t, err)
+	runtimeDefault := resolver.Default()
+
 	runtime := model.RuntimeConfig{
 		ConfiguredProviders: []model.Provider{
 			{
@@ -234,7 +238,11 @@ func CreateTestConfigs(t *testing.T) (model.Config, model.RuntimeConfig) {
 		},
 		CookieDomain:             "example.com",
 		AppURL:                   "https://tinyauth.example.com",
+		AppURLs:                  []string{"https://tinyauth.example.com"},
+		AppURLResolver:           resolver,
 		SessionCookieName:        "tinyauth-session",
+		OAuthFlowCookieName:      runtimeDefault.OAuthFlowCookie,
+		UUID:                     resolver.Default().UUID,
 		TrustedProxiesConfigured: true,
 	}
 

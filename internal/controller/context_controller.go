@@ -3,6 +3,7 @@ package controller
 import (
 	"errors"
 
+	"github.com/tinyauthapp/tinyauth/internal/middleware"
 	"github.com/tinyauthapp/tinyauth/internal/model"
 	"github.com/tinyauthapp/tinyauth/internal/service"
 	"github.com/tinyauthapp/tinyauth/internal/utils/logger"
@@ -156,6 +157,8 @@ func (controller *ContextController) userContextHandler(c *gin.Context) {
 }
 
 func (controller *ContextController) appContextHandler(c *gin.Context) {
+	appURL := middleware.ResolveAppURL(c, controller.runtime.AppURLResolver)
+
 	c.Header("Cache-Control", "no-store")
 
 	token, err := controller.csrf.Token(c)
@@ -186,8 +189,8 @@ func (controller *ContextController) appContextHandler(c *gin.Context) {
 			WarningsEnabled:       controller.config.UI.WarningsEnabled,
 		},
 		App: ACRApp{
-			AppURL:            controller.runtime.AppURL,
-			CookieDomain:      controller.runtime.CookieDomain,
+			AppURL:            appURL.AppURL,
+			CookieDomain:      appURL.CookieDomain,
 			SubdomainsEnabled: controller.config.Auth.SubdomainsEnabled,
 			CSRF:              token,
 		},

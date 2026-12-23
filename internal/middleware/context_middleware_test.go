@@ -101,7 +101,7 @@ func TestContextMiddleware(t *testing.T) {
 				})
 
 				req := httptest.NewRequest("GET", "/api/test", nil)
-				req.AddCookie(&http.Cookie{Name: "tinyauth-session", Value: uuid})
+				req.AddCookie(&http.Cookie{Name: runtime.SessionCookieName, Value: uuid})
 				userCtx, _ := args.do(req)
 
 				require.NotNil(t, userCtx)
@@ -127,7 +127,7 @@ func TestContextMiddleware(t *testing.T) {
 				})
 
 				req := httptest.NewRequest("GET", "/api/test", nil)
-				req.AddCookie(&http.Cookie{Name: "tinyauth-session", Value: uuid})
+				req.AddCookie(&http.Cookie{Name: runtime.SessionCookieName, Value: uuid})
 				userCtx, _ := args.do(req)
 
 				require.NotNil(t, userCtx)
@@ -142,7 +142,7 @@ func TestContextMiddleware(t *testing.T) {
 			description: "Unknown session cookie yields no context",
 			run: func(t *testing.T, args runArgs) {
 				req := httptest.NewRequest("GET", "/api/test", nil)
-				req.AddCookie(&http.Cookie{Name: "tinyauth-session", Value: "does-not-exist"})
+				req.AddCookie(&http.Cookie{Name: runtime.SessionCookieName, Value: "does-not-exist"})
 				userCtx, _ := args.do(req)
 
 				assert.Nil(t, userCtx)
@@ -162,7 +162,7 @@ func TestContextMiddleware(t *testing.T) {
 				})
 
 				req := httptest.NewRequest("GET", "/api/test", nil)
-				req.AddCookie(&http.Cookie{Name: "tinyauth-session", Value: uuid})
+				req.AddCookie(&http.Cookie{Name: runtime.SessionCookieName, Value: uuid})
 				userCtx, _ := args.do(req)
 
 				assert.Nil(t, userCtx)
@@ -191,7 +191,7 @@ func TestContextMiddleware(t *testing.T) {
 				time.Sleep(2 * time.Second)
 
 				req := httptest.NewRequest("GET", "/api/test", nil)
-				req.AddCookie(&http.Cookie{Name: "tinyauth-session", Value: uuid})
+				req.AddCookie(&http.Cookie{Name: runtime.SessionCookieName, Value: uuid})
 				userCtx, _ := args.do(req)
 
 				assert.Nil(t, userCtx)
@@ -263,7 +263,7 @@ func TestContextMiddleware(t *testing.T) {
 				})
 
 				req := httptest.NewRequest("GET", "/api/test", nil)
-				req.AddCookie(&http.Cookie{Name: "tinyauth-session", Value: uuid})
+				req.AddCookie(&http.Cookie{Name: runtime.SessionCookieName, Value: uuid})
 				req.Header.Set("Authorization", "Basic "+utils.EncodeBasicAuth("totpuser", "password"))
 				userCtx, _ := args.do(req)
 

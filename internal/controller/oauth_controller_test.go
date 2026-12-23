@@ -348,6 +348,12 @@ func TestOAuthController_isRedirectSafe(t *testing.T) {
 			// Overwrite the app URL, cookie domain and subdomain setting for each test case
 			runtime.AppURL = tc.appURL
 			runtime.CookieDomain = tc.cookieDomain
+			resolver, err := model.NewAppURLResolver([]string{tc.appURL}, tc.subdomainsEnabled)
+			if err == nil {
+				runtime.AppURLResolver = resolver
+			} else {
+				runtime.AppURLResolver = nil
+			}
 			cfg.Auth.SubdomainsEnabled = tc.subdomainsEnabled
 
 			ctrl := NewOAuthController(OAuthControllerInput{
@@ -357,7 +363,7 @@ func TestOAuthController_isRedirectSafe(t *testing.T) {
 				RouterGroup:   group,
 			})
 
-			assert.Equal(t, tc.expected, ctrl.isRedirectSafe(tc.redirectURI))
+			assert.Equal(t, tc.expected, ctrl.isRedirectSafe(nil, tc.redirectURI))
 		})
 	}
 }

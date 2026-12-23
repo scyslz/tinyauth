@@ -8,12 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"slices"
 	"sort"
-	"strings"
 	"syscall"
 	"time"
 
@@ -95,14 +93,28 @@ func (app *BootstrapApp) Setup() error {
 
 	app.log.App.Info().Msgf("Starting Tinyauth version: %s", model.Version)
 
-	// get app url
-	appURL, err := utils.SafeParseAppURL(app.config.AppURL)
+	// get app urls: TINYAUTH_APPURLS overrides the legacy TINYAUTH_APPURL.
+	// A single legacy TINYAUTH_APPURL keeps the original single-domain behavior.
+	appURLs := model.EffectiveAppURLs(app.config.AppURL, app.config.AppURLs)
+	resolver, err := model.NewAppURLResolver(appURLs, app.config.Auth.SubdomainsEnabled)
 
 	if err != nil {
-		return fmt.Errorf("failed to parse app url: %w", err)
+		return fmt.Errorf("failed to parse app urls: %w", err)
 	}
 
-	app.runtime.AppURL = appURL
+	app.runtime.AppURLResolver = resolver
+	app.runtime.AppURLs = make([]string, 0, len(appURLs))
+	for _, ctx := range resolver.All() {
+		app.runtime.AppURLs = append(app.runtime.AppURLs, ctx.AppURL)
+	}
+
+	defaultAppURL := resolver.Default()
+	app.runtime.AppURL = defaultAppURL.AppURL
+	app.runtime.CookieDomain = defaultAppURL.CookieDomain
+	app.runtime.UUID = defaultAppURL.UUID
+	app.runtime.SessionCookieName = defaultAppURL.SessionCookieName
+	app.runtime.OAuthFlowCookieName = defaultAppURL.OAuthFlowCookie
+	app.runtime.CSRFCookieName = defaultAppURL.CSRFCookieName
 
 	// validate session config
 	if app.config.Auth.SessionMaxLifetime != 0 && app.config.Auth.SessionMaxLifetime < app.config.Auth.SessionExpiry {
@@ -172,29 +184,6 @@ func (app *BootstrapApp) Setup() error {
 
 		app.runtime.OAuthProviders[id] = provider
 	}
-
-	cookieDomain, err := utils.GetCookieDomain(app.runtime.AppURL, app.config.Auth.SubdomainsEnabled)
-
-	if err != nil {
-		return fmt.Errorf("failed to get cookie domain: %w", err)
-	}
-
-	app.runtime.CookieDomain = cookieDomain
-
-	// cookie names
-	u, err := url.Parse(app.runtime.AppURL)
-
-	if err != nil {
-		return fmt.Errorf("failed to parse app url: %w", err)
-	}
-
-	app.runtime.UUID = utils.GenerateUUID(u.Hostname())
-
-	cookieId := strings.Split(app.runtime.UUID, "-")[0] // first 8 characters of the uuid should be good enough
-
-	app.runtime.SessionCookieName = fmt.Sprintf("%s-%s", model.SessionCookieName, cookieId)
-	app.runtime.OAuthFlowCookieName = fmt.Sprintf("%s-%s", model.OAuthFlowCookieName, cookieId)
-	app.runtime.CSRFCookieName = fmt.Sprintf("%s-%s", model.CSRFCookieName, cookieId)
 
 	// database
 	err = app.setupDatabase()

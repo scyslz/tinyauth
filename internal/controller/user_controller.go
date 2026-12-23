@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tinyauthapp/tinyauth/internal/middleware"
 	"github.com/tinyauthapp/tinyauth/internal/model"
 	"github.com/tinyauthapp/tinyauth/internal/service"
 	"github.com/tinyauthapp/tinyauth/internal/utils"
@@ -29,6 +30,7 @@ type TotpRequest struct {
 type UserController struct {
 	log      *logger.Logger
 	runtime  *model.RuntimeConfig
+	resolver *model.AppURLResolver
 	auth     *service.AuthService
 	identity *service.IdentityService
 	sessions *service.SessionsService
@@ -49,6 +51,7 @@ func NewUserController(i UserControllerInput) *UserController {
 	controller := &UserController{
 		log:      i.Log,
 		runtime:  i.RuntimeConfig,
+		resolver: i.RuntimeConfig.AppURLResolver,
 		auth:     i.AuthService,
 		identity: i.Identity,
 		sessions: i.Sessions,
@@ -195,10 +198,14 @@ func (controller *UserController) loginHandler(c *gin.Context) {
 		return
 	}
 
+	appURL := middleware.ResolveAppURL(c, controller.resolver)
+	sessionCookieName, _ := middleware.CookieNames(appURL, controller.runtime)
 	cookie := controller.auth.CreateCookie(service.CreateCookieParams{
-		Name:      controller.runtime.SessionCookieName,
+		Name:      sessionCookieName,
 		Value:     session.UUID,
 		ExpiresAt: time.Unix(session.ExpiresAt, 0),
+		Domain:    appURL.CookieDomain,
+		SetDomain: true,
 	})
 
 	http.SetCookie(c.Writer, cookie)
@@ -225,7 +232,9 @@ func (controller *UserController) loginHandler(c *gin.Context) {
 func (controller *UserController) logoutHandler(c *gin.Context) {
 	controller.log.App.Debug().Msg("Logout attempt")
 
-	uuid, err := c.Cookie(controller.runtime.SessionCookieName)
+	appURL := middleware.ResolveAppURL(c, controller.resolver)
+	sessionCookieName, _ := middleware.CookieNames(appURL, controller.runtime)
+	uuid, err := c.Cookie(sessionCookieName)
 
 	if err != nil {
 		if errors.Is(err, http.ErrNoCookie) {
@@ -265,9 +274,11 @@ func (controller *UserController) logoutHandler(c *gin.Context) {
 	}
 
 	cookie := controller.auth.CreateCookie(service.CreateCookieParams{
-		Name:      controller.runtime.SessionCookieName,
+		Name:      sessionCookieName,
 		Value:     "",
 		ExpiresAt: time.Now().Add(-time.Hour),
+		Domain:    appURL.CookieDomain,
+		SetDomain: true,
 	})
 
 	http.SetCookie(c.Writer, cookie)
@@ -291,7 +302,9 @@ func (controller *UserController) totpHandler(c *gin.Context) {
 		return
 	}
 
-	uuid, err := c.Cookie(controller.runtime.SessionCookieName)
+	appURL := middleware.ResolveAppURL(c, controller.resolver)
+	sessionCookieName, _ := middleware.CookieNames(appURL, controller.runtime)
+	uuid, err := c.Cookie(sessionCookieName)
 
 	if err != nil {
 		if errors.Is(err, http.ErrNoCookie) {
@@ -425,9 +438,11 @@ func (controller *UserController) totpHandler(c *gin.Context) {
 	}
 
 	cookie := controller.auth.CreateCookie(service.CreateCookieParams{
-		Name:      controller.runtime.SessionCookieName,
+		Name:      sessionCookieName,
 		Value:     session.UUID,
 		ExpiresAt: time.Unix(session.ExpiresAt, 0),
+		Domain:    appURL.CookieDomain,
+		SetDomain: true,
 	})
 
 	http.SetCookie(c.Writer, cookie)
@@ -504,10 +519,14 @@ func (controller *UserController) tailscaleHandler(c *gin.Context) {
 		return
 	}
 
+	appURL := middleware.ResolveAppURL(c, controller.resolver)
+	sessionCookieName, _ := middleware.CookieNames(appURL, controller.runtime)
 	cookie := controller.auth.CreateCookie(service.CreateCookieParams{
-		Name:      controller.runtime.SessionCookieName,
+		Name:      sessionCookieName,
 		Value:     session.UUID,
 		ExpiresAt: time.Unix(session.ExpiresAt, 0),
+		Domain:    appURL.CookieDomain,
+		SetDomain: true,
 	})
 
 	http.SetCookie(c.Writer, cookie)

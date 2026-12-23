@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tinyauthapp/tinyauth/internal/middleware"
 	"github.com/tinyauthapp/tinyauth/internal/model"
 	"github.com/tinyauthapp/tinyauth/internal/service"
 	"github.com/tinyauthapp/tinyauth/internal/utils"
@@ -26,6 +27,7 @@ type OAuthController struct {
 	log      *logger.Logger
 	config   *model.Config
 	runtime  *model.RuntimeConfig
+	resolver *model.AppURLResolver
 	auth     *service.AuthService
 	broker   *service.OAuthBrokerService
 	identity *service.IdentityService
@@ -50,6 +52,7 @@ func NewOAuthController(i OAuthControllerInput) *OAuthController {
 		log:      i.Log,
 		config:   i.Config,
 		runtime:  i.RuntimeConfig,
+		resolver: i.RuntimeConfig.AppURLResolver,
 		auth:     i.AuthService,
 		broker:   i.OAuthBroker,
 		identity: i.IdentityService,
@@ -90,7 +93,7 @@ func (controller *OAuthController) oauthURLHandler(c *gin.Context) {
 	}
 
 	if !controller.isOidcRequest(reqParams) {
-		if !controller.isRedirectSafe(reqParams.RedirectURI) {
+		if !controller.isRedirectSafe(c, reqParams.RedirectURI) {
 			controller.log.App.Warn().Str("redirectUri", reqParams.RedirectURI).Msg("Unsafe redirect URI, ignoring")
 			reqParams.RedirectURI = ""
 		}
@@ -118,10 +121,14 @@ func (controller *OAuthController) oauthURLHandler(c *gin.Context) {
 		return
 	}
 
+	appURL := middleware.ResolveAppURL(c, controller.resolver)
+	_, oauthFlowCookieName := middleware.CookieNames(appURL, controller.runtime)
 	cookie := controller.auth.CreateCookie(service.CreateCookieParams{
-		Name:      controller.runtime.OAuthFlowCookieName,
+		Name:      oauthFlowCookieName,
 		Value:     flowId,
 		ExpiresAt: time.Now().Add(10 * time.Minute),
+		Domain:    appURL.CookieDomain,
+		SetDomain: true,
 	})
 
 	http.SetCookie(c.Writer, cookie)
@@ -146,18 +153,22 @@ func (controller *OAuthController) oauthCallbackHandler(c *gin.Context) {
 		return
 	}
 
-	flowId, err := c.Cookie(controller.runtime.OAuthFlowCookieName)
+	appURL := middleware.ResolveAppURL(c, controller.resolver)
+	sessionCookieName, oauthFlowCookieName := middleware.CookieNames(appURL, controller.runtime)
+	flowId, err := c.Cookie(oauthFlowCookieName)
 
 	if err != nil {
 		controller.log.App.Error().Err(err).Msg("Failed to get OAuth flow cookie")
-		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", controller.runtime.AppURL))
+		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", appURL.AppURL))
 		return
 	}
 
 	cookie := controller.auth.CreateCookie(service.CreateCookieParams{
-		Name:      controller.runtime.OAuthFlowCookieName,
+		Name:      oauthFlowCookieName,
 		Value:     "",
 		ExpiresAt: time.Now().Add(-time.Hour),
+		Domain:    appURL.CookieDomain,
+		SetDomain: true,
 	})
 
 	http.SetCookie(c.Writer, cookie)
@@ -166,7 +177,7 @@ func (controller *OAuthController) oauthCallbackHandler(c *gin.Context) {
 
 	if !ok {
 		controller.log.App.Error().Err(err).Msg("Failed to get OAuth flow")
-		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", controller.runtime.AppURL))
+		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", appURL.AppURL))
 		return
 	}
 
@@ -175,7 +186,7 @@ func (controller *OAuthController) oauthCallbackHandler(c *gin.Context) {
 	state := c.Query("state")
 	if state != flow.State {
 		controller.log.App.Warn().Msg("OAuth state mismatch")
-		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", controller.runtime.AppURL))
+		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", appURL.AppURL))
 		return
 	}
 
@@ -184,7 +195,7 @@ func (controller *OAuthController) oauthCallbackHandler(c *gin.Context) {
 
 	if err != nil {
 		controller.log.App.Error().Err(err).Msg("Failed to exchange code for token")
-		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", controller.runtime.AppURL))
+		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", appURL.AppURL))
 		return
 	}
 
@@ -192,25 +203,25 @@ func (controller *OAuthController) oauthCallbackHandler(c *gin.Context) {
 
 	if err != nil {
 		controller.log.App.Error().Err(err).Msg("Failed to get user info from OAuth provider")
-		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", controller.runtime.AppURL))
+		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", appURL.AppURL))
 		return
 	}
 
 	if user == nil {
 		controller.log.App.Warn().Msg("OAuth provider did not return user info")
-		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", controller.runtime.AppURL))
+		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", appURL.AppURL))
 		return
 	}
 
 	if strings.TrimSpace(user.Email) == "" {
 		controller.log.App.Warn().Msg("OAuth provider did not return an email")
-		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", controller.runtime.AppURL))
+		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", appURL.AppURL))
 		return
 	}
 
 	if flow.Service.ID() != req.Provider {
 		controller.log.App.Warn().Msgf("OAuth provider mismatch: expected %s, got %s", req.Provider, flow.Service.ID())
-		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", controller.runtime.AppURL))
+		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", appURL.AppURL))
 		return
 	}
 
@@ -224,11 +235,11 @@ func (controller *OAuthController) oauthCallbackHandler(c *gin.Context) {
 
 		if err != nil {
 			controller.log.App.Error().Err(err).Msg("Failed to encode unauthorized query")
-			c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", controller.runtime.AppURL))
+			c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", appURL.AppURL))
 			return
 		}
 
-		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/unauthorized?%s", controller.runtime.AppURL, queries.Encode()))
+		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/unauthorized?%s", appURL.AppURL, queries.Encode()))
 		return
 	}
 
@@ -263,7 +274,7 @@ func (controller *OAuthController) oauthCallbackHandler(c *gin.Context) {
 
 	if err != nil {
 		controller.log.App.Error().Err(err).Msg("Failed to store identity")
-		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", controller.runtime.AppURL))
+		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", appURL.AppURL))
 		return
 	}
 
@@ -273,16 +284,18 @@ func (controller *OAuthController) oauthCallbackHandler(c *gin.Context) {
 
 	if err != nil {
 		controller.log.App.Error().Err(err).Msg("Failed to create session")
-		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", controller.runtime.AppURL))
+		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", appURL.AppURL))
 		return
 	}
 
 	controller.log.App.Debug().Str("username", userinfo.Username).Str("email", userinfo.Email).Msg("Session created")
 
 	sessionCookie := controller.auth.CreateCookie(service.CreateCookieParams{
-		Name:      controller.runtime.SessionCookieName,
+		Name:      sessionCookieName,
 		Value:     session.UUID,
 		ExpiresAt: time.Unix(session.ExpiresAt, 0),
+		Domain:    appURL.CookieDomain,
+		SetDomain: true,
 	})
 
 	http.SetCookie(c.Writer, sessionCookie)
@@ -294,10 +307,10 @@ func (controller *OAuthController) oauthCallbackHandler(c *gin.Context) {
 		queries, err := query.Values(flow.CallbackParams)
 		if err != nil {
 			controller.log.App.Error().Err(err).Msg("Failed to encode OIDC callback query")
-			c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", controller.runtime.AppURL))
+			c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", appURL.AppURL))
 			return
 		}
-		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/oidc/authorize?%s", controller.runtime.AppURL, queries.Encode()))
+		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/oidc/authorize?%s", appURL.AppURL, queries.Encode()))
 		return
 	}
 
@@ -309,36 +322,37 @@ func (controller *OAuthController) oauthCallbackHandler(c *gin.Context) {
 
 		if err != nil {
 			controller.log.App.Error().Err(err).Msg("Failed to encode redirect query")
-			c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", controller.runtime.AppURL))
+			c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/error", appURL.AppURL))
 			return
 		}
 
-		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/continue?%s", controller.runtime.AppURL, queries.Encode()))
+		c.Redirect(http.StatusTemporaryRedirect, fmt.Sprintf("%s/continue?%s", appURL.AppURL, queries.Encode()))
 		return
 	}
 
-	c.Redirect(http.StatusTemporaryRedirect, controller.runtime.AppURL)
+		c.Redirect(http.StatusTemporaryRedirect, appURL.AppURL)
 }
 
 func (controller *OAuthController) isOidcRequest(params service.OAuthCallbackParams) bool {
 	return params.LoginFor == string(FrontendLoginForOIDC)
 }
 
-func (controller *OAuthController) isRedirectSafe(redirectURI string) bool {
+func (controller *OAuthController) isRedirectSafe(c *gin.Context, redirectURI string) bool {
+	appURL := middleware.ResolveAppURL(c, controller.resolver)
 	v := validators.NewDomainValidator(validators.DomainValidatorOptions{
 		WithPort:       true,
 		WithScheme:     true,
 		AllowedSchemes: []string{"https", "http"},
 	})
 
-	_, err := v.SafeHostname(controller.runtime.AppURL)
+	_, err := v.SafeHostname(appURL.AppURL)
 
 	if err != nil {
 		controller.log.App.Error().Err(err).Msg("App URL is invalid, cannot validate redirect URI")
 		return false
 	}
 
-	err = v.Validate(redirectURI, controller.runtime.AppURL)
+	err = v.Validate(redirectURI, appURL.AppURL)
 
 	if err == nil {
 		return true
@@ -363,8 +377,8 @@ func (controller *OAuthController) isRedirectSafe(redirectURI string) bool {
 		return false
 	}
 
-	if strings.HasSuffix(hostname, "."+strings.ToLower(controller.runtime.CookieDomain)) ||
-		hostname == controller.runtime.CookieDomain {
+	if strings.HasSuffix(hostname, "."+strings.ToLower(appURL.CookieDomain)) ||
+		hostname == appURL.CookieDomain {
 		return true
 	}
 

@@ -383,12 +383,19 @@ type CreateCookieParams struct {
 	Name      string
 	Value     string
 	ExpiresAt time.Time
+	Domain    string
+	// SetDomain is true when Domain should be applied even if subdomains are disabled.
+	SetDomain bool
+	// NoDomain forces a host-only cookie (no Domain attribute).
+	NoDomain bool
 }
 
 func (auth *AuthService) CreateCookie(args CreateCookieParams) *http.Cookie {
 	domain := auth.runtime.CookieDomain
 
-	if !auth.config.Auth.SubdomainsEnabled {
+	if args.SetDomain {
+		domain = args.Domain
+	} else if args.NoDomain || !auth.config.Auth.SubdomainsEnabled {
 		domain = ""
 	}
 
