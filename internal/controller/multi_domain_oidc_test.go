@@ -20,7 +20,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tinyauthapp/paerser/cli"
 	"github.com/tinyauthapp/paerser/env"
-	"github.com/tinyauthapp/tinyauth/internal/middleware"
 	"github.com/tinyauthapp/tinyauth/internal/model"
 	"github.com/tinyauthapp/tinyauth/internal/repository"
 	"github.com/tinyauthapp/tinyauth/internal/service"
@@ -108,7 +107,6 @@ func newMultiDomainHarness(t *testing.T, appURLs []string) *multiDomainHarness {
 	require.NoError(t, err)
 
 	router := gin.New()
-	router.Use(middleware.NewAppURLMiddleware(resolver))
 	router.Use(func(c *gin.Context) {
 		c.Set("context", &model.UserContext{
 			Authenticated: true,
@@ -344,7 +342,8 @@ func TestMultiDomainOIDCAuthorizationCodeFlow(t *testing.T) {
 func TestMultiDomainOIDCHostValidation(t *testing.T) {
 	h := newMultiDomainHarness(t, []string{issuerA, issuerB})
 
-	// Unconfigured Host is rejected on discovery and OIDC endpoints.
+	// An unconfigured Host is never trusted: it must not introduce a new
+	// issuer and falls back to the default configured issuer.
 	for _, path := range []string{
 		"/.well-known/openid-configuration",
 		"/.well-known/jwks.json",
@@ -353,7 +352,9 @@ func TestMultiDomainOIDCHostValidation(t *testing.T) {
 		"/api/context/app",
 	} {
 		w := h.request(t, http.MethodGet, path, "evil.example.org", nil, "")
-		assert.Equal(t, http.StatusMisdirectedRequest, w.Code, "path %s should reject unconfigured host", path)
+		assert.NotEqual(t, http.StatusMisdirectedRequest, w.Code, "path %s should not be globally rejected", path)
+		body := w.Body.String()
+		assert.NotContains(t, body, "evil.example.org", "path %s must not echo unconfigured host", path)
 	}
 
 	// Malicious X-Forwarded-Host and Forwarded headers must not influence issuer.
@@ -523,9 +524,13 @@ func TestSingleDomainLegacyCompatibility(t *testing.T) {
 	jwks := h.request(t, http.MethodGet, "/.well-known/jwks.json", "auth.example.com", nil, "").Body.String()
 	verifyIDTokenWithJWKS(t, tokenRes.IDToken, jwks, issuerA, "nonce-auth.example.com")
 
-	// Unconfigured host is still rejected in single-domain mode.
+	// Unconfigured host is not trusted in single-domain mode either: it falls
+	// back to the default issuer and never becomes its own issuer.
 	w := h.request(t, http.MethodGet, "/.well-known/openid-configuration", "auth.example.net", nil, "")
-	assert.Equal(t, http.StatusMisdirectedRequest, w.Code)
+	require.Equal(t, http.StatusOK, w.Code)
+	var fallbackDisc OpenIDConnectConfiguration
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &fallbackDisc))
+	assert.Equal(t, issuerA, fallbackDisc.Issuer)
 }
 
 func TestAppURLsConfigDecoding(t *testing.T) {
