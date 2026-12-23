@@ -21,6 +21,22 @@ func EffectiveAppURLs(appURL string, appURLs []string) []string {
 	return []string{appURL}
 }
 
+// CSRFCookieNameFor returns the CSRF cookie name for ctx. Single-issuer
+// deployments keep the legacy runtime name so existing cookies stay valid.
+func CSRFCookieNameFor(ctx AppURLContext, runtime *RuntimeConfig) string {
+	if runtime != nil && runtime.AppURLResolver != nil && len(runtime.AppURLResolver.All()) == 1 &&
+		ctx.AppURL == runtime.AppURL {
+		return runtime.CSRFCookieName
+	}
+	if ctx.CSRFCookieName != "" {
+		return ctx.CSRFCookieName
+	}
+	if runtime != nil {
+		return runtime.CSRFCookieName
+	}
+	return ""
+}
+
 // AppURLContext describes the canonical URL and derived settings for a single
 // configured host. It is produced exclusively by the AppURLResolver from an
 // allowlist of configured URLs, never from untrusted request headers.

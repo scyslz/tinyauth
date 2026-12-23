@@ -43,12 +43,16 @@ func (s *CSRFService) hash(token string) string {
 	return base64.URLEncoding.EncodeToString(hasher.Sum(nil))
 }
 
-func (s *CSRFService) Cookie() *http.Cookie {
+// Cookie issues the CSRF cookie for the resolved app URL so that each root
+// domain gets its own cookie name and domain.
+func (s *CSRFService) Cookie(appURL model.AppURLContext) *http.Cookie {
 	token := utils.GenerateSecureString(32)
 	cookie := s.auth.CreateCookie(CreateCookieParams{
-		Name:      s.runtime.CSRFCookieName,
+		Name:      model.CSRFCookieNameFor(appURL, s.runtime),
 		Value:     token,
 		ExpiresAt: time.Now().Add(1 * time.Hour),
+		Domain:    appURL.CookieDomain,
+		SetDomain: true,
 	})
 	return cookie
 }

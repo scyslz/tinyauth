@@ -63,11 +63,12 @@ func (m *CSRFMiddleware) Middleware() gin.HandlerFunc {
 			return
 		}
 
-		secret, err := c.Cookie(m.runtime.CSRFCookieName)
+		appURL := ResolveAppURL(c, m.runtime.AppURLResolver)
+		secret, err := c.Cookie(model.CSRFCookieNameFor(appURL, m.runtime))
 
 		if matchesCSRFRoute(csrfIncludePaths, method, route) {
 			if err != nil || secret == "" {
-				cookie := m.csrf.Cookie()
+				cookie := m.csrf.Cookie(appURL)
 				http.SetCookie(c.Writer, cookie)
 
 				secret = cookie.Value

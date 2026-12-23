@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tinyauthapp/paerser/cli"
 	"github.com/tinyauthapp/paerser/env"
+	"github.com/tinyauthapp/tinyauth/internal/middleware"
 	"github.com/tinyauthapp/tinyauth/internal/model"
 	"github.com/tinyauthapp/tinyauth/internal/repository"
 	"github.com/tinyauthapp/tinyauth/internal/service"
@@ -59,6 +60,7 @@ func newMultiDomainHarness(t *testing.T, appURLs []string) *multiDomainHarness {
 	runtime.UUID = resolver.Default().UUID
 	runtime.SessionCookieName = resolver.Default().SessionCookieName
 	runtime.OAuthFlowCookieName = resolver.Default().OAuthFlowCookie
+	runtime.CSRFCookieName = resolver.Default().CSRFCookieName
 
 	log := logger.NewLogger().WithTestConfig()
 	log.Init()
@@ -549,4 +551,74 @@ func TestAppURLsConfigDecoding(t *testing.T) {
 	require.NoError(t, env.Decode([]string{"TINYAUTH_APPURL=" + issuerA}, model.DefaultNamePrefix, cmd2.Configuration))
 	assert.Equal(t, issuerA, cfg2.AppURL)
 	assert.Empty(t, cfg2.AppURLs)
+}
+
+// TestMultiDomainCSRFCookieIsolation verifies the CSRF cookie issued on
+// /api/context/app uses the resolved per-domain name and cookie domain, so
+// each root domain can complete its own CSRF-protected requests instead of
+// receiving a cookie scoped to another domain (which browsers reject).
+func TestMultiDomainCSRFCookieIsolation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	cfg, runtime := test.CreateTestConfigs(t)
+	cfg.AppURLs = []string{issuerA, issuerB}
+	cfg.Auth.SecureCookie = false
+
+	resolver, err := model.NewAppURLResolver(cfg.AppURLs, true)
+	require.NoError(t, err)
+	runtime.AppURLResolver = resolver
+	runtime.AppURL = resolver.Default().AppURL
+	runtime.CookieDomain = resolver.Default().CookieDomain
+	runtime.CSRFCookieName = resolver.Default().CSRFCookieName
+
+	log := logger.NewLogger().WithTestConfig()
+	log.Init()
+
+	auth, err := service.NewAuthService(service.AuthServiceInput{
+		Log: log, Config: &cfg, Runtime: &runtime, Ding: ding.New(t.Context()),
+	})
+	require.NoError(t, err)
+	csrf := service.NewCSRFService(service.CSRFServiceInput{Auth: auth, RuntimeConfig: &runtime})
+	mw := middleware.NewCSRFMiddleware(middleware.CSRFMiddlewareInput{
+		CSRFService: csrf, RuntimeConfig: &runtime,
+	})
+
+	router := gin.New()
+	router.Use(mw.Middleware())
+	router.GET("/api/context/app", func(c *gin.Context) {
+		token, err := csrf.Token(c)
+		if err != nil {
+			c.AbortWithStatus(http.StatusInternalServerError)
+			return
+		}
+		c.String(http.StatusOK, token)
+	})
+	router.GET("/api/context/user", func(c *gin.Context) {
+		c.String(http.StatusOK, "handled")
+	})
+
+	for host, wantDomain := range map[string]string{
+		"auth.example.com": "example.com",
+		"auth.example.net": "example.net",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/context/app", nil)
+		req.Host = host
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code, "host %s", host)
+
+		cookies := w.Result().Cookies()
+		require.Len(t, cookies, 1, "host %s", host)
+		require.Equal(t, wantDomain, cookies[0].Domain, "CSRF cookie domain for %s", host)
+
+		// The issued cookie + derived token must satisfy the CSRF check on a
+		// later protected request for the same host.
+		req2 := httptest.NewRequest(http.MethodGet, "/api/context/user", nil)
+		req2.Host = host
+		req2.AddCookie(cookies[0])
+		req2.Header.Set("x-csrf-token", w.Body.String())
+		w2 := httptest.NewRecorder()
+		router.ServeHTTP(w2, req2)
+		require.Equal(t, http.StatusOK, w2.Code, "host %s should pass CSRF after receiving its own cookie", host)
+	}
 }
