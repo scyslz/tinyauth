@@ -1227,3 +1227,55 @@ func TestProxyController_LocalIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestProxyControllerMultiDomainRedirect(t *testing.T) {
+	log := logger.NewLogger().WithTestConfig()
+	log.Init()
+	gin.SetMode(gin.TestMode)
+
+	cfg, runtime := test.CreateTestConfigs(t)
+	resolver, err := model.NewAppURLResolver([]string{
+		"https://auth.example.com",
+		"https://auth.example.net",
+	}, true)
+	require.NoError(t, err)
+	runtime.AppURLResolver = resolver
+	runtime.AppURLs = []string{"https://auth.example.com", "https://auth.example.net"}
+	runtime.AppURL = resolver.Default().AppURL
+	runtime.CookieDomain = resolver.Default().CookieDomain
+
+	aclsService := service.NewAccessControlsService(service.AccessControlServiceInput{
+		Log: log, Config: &cfg, Runtime: &runtime,
+	})
+	policyEngine, err := service.NewPolicyEngine(service.PolicyEngineInput{Log: log, Config: &cfg})
+	require.NoError(t, err)
+	policyEngine.RegisterRule(service.RuleUserAllowed, &service.UserAllowedRule{Log: log})
+	policyEngine.RegisterRule(service.RuleOAuthGroup, &service.OAuthGroupRule{Log: log})
+	policyEngine.RegisterRule(service.RuleLDAPGroup, &service.LDAPGroupRule{Log: log})
+	policyEngine.RegisterRule(service.RuleAuthEnabled, &service.AuthEnabledRule{Log: log})
+	policyEngine.RegisterRule(service.RuleIPAllowed, &service.IPAllowedRule{Log: log, Config: cfg})
+	policyEngine.RegisterRule(service.RuleIPBypassed, &service.IPBypassedRule{Log: log})
+	authService, err := service.NewAuthService(service.AuthServiceInput{
+		Log: log, Config: &cfg, Runtime: &runtime, Ding: ding.New(context.TODO()), PolicyEngine: policyEngine,
+	})
+	require.NoError(t, err)
+
+	router := gin.New()
+	NewProxyController(ProxyControllerInput{
+		Log: log, RuntimeConfig: &runtime, Config: &cfg, RouterGroup: router.Group("/api"),
+		ACLsService: aclsService, AuthService: authService, PolicyEngine: policyEngine,
+	})
+
+	// A forward-auth subrequest for a resource on the secondary root domain
+	// must redirect to the login of that domain, not the default one.
+	req := httptest.NewRequest("GET", "/api/auth/nginx", nil)
+	req.Host = "tinyauth:3000"
+	req.Header.Set("x-original-url", "https://81.fast.example.net/")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	location := rec.Header().Get("x-tinyauth-location")
+	assert.Contains(t, location, "https://auth.example.net/login")
+	assert.NotContains(t, location, "auth.example.com")
+}

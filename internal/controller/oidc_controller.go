@@ -934,7 +934,9 @@ func (controller *OIDCController) endSession(c *gin.Context) {
 			return
 		}
 
-		uuid, err := c.Cookie(controller.runtime.SessionCookieName)
+		appURL := middleware.ResolveAppURL(c, controller.resolver)
+		sessionCookieName, _ := middleware.CookieNames(appURL, controller.runtime)
+		uuid, err := c.Cookie(sessionCookieName)
 
 		if err == nil {
 			err = controller.session.Delete(c, uuid)
@@ -1031,7 +1033,7 @@ func (controller *OIDCController) authorizeError(c *gin.Context, params authoriz
 	if controller.oidc != nil {
 		redirectUrl = fmt.Sprintf("%s/error?%s", middleware.ResolveAppURL(c, controller.resolver).Issuer, queries.Encode())
 	} else {
-		redirectUrl = fmt.Sprintf("%s/error?%s", controller.runtime.AppURL, queries.Encode())
+		redirectUrl = fmt.Sprintf("%s/error?%s", middleware.ResolveAppURL(c, controller.resolver).AppURL, queries.Encode())
 	}
 
 	if params.json {

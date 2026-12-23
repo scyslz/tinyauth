@@ -161,6 +161,46 @@ func (r *AppURLResolver) IsAllowedIssuer(issuer string) bool {
 	return ok
 }
 
+// ResolveByResourceHost resolves a protected resource's host (for example the
+// X-Original-URL host of a forward-auth subrequest) to the configured app URL
+// that owns it. It matches a configured app URL host exactly, or otherwise the
+// most specific cookie domain covering the host. Unknown hosts are not matched.
+func (r *AppURLResolver) ResolveByResourceHost(host string) (AppURLContext, bool) {
+	if r == nil {
+		return AppURLContext{}, false
+	}
+	canonical := canonicalHost(host)
+	if canonical == "" {
+		return AppURLContext{}, false
+	}
+	if ctx, ok := r.byHost[canonical]; ok {
+		return ctx, true
+	}
+	hostname := canonical
+	if h, _, err := net.SplitHostPort(canonical); err == nil {
+		hostname = h
+	}
+
+	var best AppURLContext
+	bestLen := -1
+	for _, ctx := range r.byHost {
+		domain := strings.ToLower(strings.TrimSuffix(ctx.CookieDomain, "."))
+		if domain == "" {
+			continue
+		}
+		if hostname == domain || strings.HasSuffix(hostname, "."+domain) {
+			if len(domain) > bestLen {
+				best = ctx
+				bestLen = len(domain)
+			}
+		}
+	}
+	if bestLen < 0 {
+		return AppURLContext{}, false
+	}
+	return best, true
+}
+
 // ResolveFromRequest resolves a request host against the configured allowlist.
 // Forwarded host headers are never read: only the Host value accepted by the
 // HTTP server (and rewritten by a trusted proxy, if any) is considered.

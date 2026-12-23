@@ -149,7 +149,7 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 			return
 		}
 
-		redirectURL := fmt.Sprintf("%s/unauthorized?%s", controller.runtime.AppURL, queries.Encode())
+		redirectURL := fmt.Sprintf("%s/unauthorized?%s", controller.resolveAppURL(c, proxyCtx.Host).AppURL, queries.Encode())
 
 		if !controller.useBrowserResponse(proxyCtx) {
 			c.Header("x-tinyauth-location", redirectURL)
@@ -215,7 +215,7 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 				queries.Set("username", userContext.GetUsername())
 			}
 
-			redirectURL := fmt.Sprintf("%s/unauthorized?%s", controller.runtime.AppURL, queries.Encode())
+			redirectURL := fmt.Sprintf("%s/unauthorized?%s", controller.resolveAppURL(c, proxyCtx.Host).AppURL, queries.Encode())
 
 			if !controller.useBrowserResponse(proxyCtx) {
 				c.Header("x-tinyauth-location", redirectURL)
@@ -259,7 +259,7 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 					queries.Set("username", userContext.GetUsername())
 				}
 
-				redirectURL := fmt.Sprintf("%s/unauthorized?%s", controller.runtime.AppURL, queries.Encode())
+				redirectURL := fmt.Sprintf("%s/unauthorized?%s", controller.resolveAppURL(c, proxyCtx.Host).AppURL, queries.Encode())
 
 				if !controller.useBrowserResponse(proxyCtx) {
 					c.Header("x-tinyauth-location", redirectURL)
@@ -308,7 +308,7 @@ func (controller *ProxyController) proxyHandler(c *gin.Context) {
 		return
 	}
 
-	appURL := middleware.ResolveAppURL(c, controller.resolver)
+	appURL := controller.resolveAppURL(c, proxyCtx.Host)
 	redirectURL := fmt.Sprintf("%s/login?%s", appURL.AppURL, queries.Encode())
 
 	if !controller.useBrowserResponse(proxyCtx) {
@@ -344,8 +344,20 @@ func (controller *ProxyController) setHeaders(c *gin.Context, acls *model.App) {
 	}
 }
 
+func (controller *ProxyController) resolveAppURL(c *gin.Context, host string) model.AppURLContext {
+	// Forward-auth subrequests (e.g. nginx auth_request) reach TinyAuth with
+	// the internal proxy Host; prefer the protected resource host from the
+	// original URL so multi-domain deployments redirect to the matching domain.
+	if host != "" && controller.resolver != nil {
+		if ctx, ok := controller.resolver.ResolveByResourceHost(host); ok {
+			return ctx
+		}
+	}
+	return middleware.ResolveAppURL(c, controller.resolver)
+}
+
 func (controller *ProxyController) handleError(c *gin.Context, proxyCtx ProxyContext) {
-	redirectURL := fmt.Sprintf("%s/error", middleware.ResolveAppURL(c, controller.resolver).AppURL)
+	redirectURL := fmt.Sprintf("%s/error", controller.resolveAppURL(c, proxyCtx.Host).AppURL)
 
 	if !controller.useBrowserResponse(proxyCtx) {
 		c.Header("x-tinyauth-location", redirectURL)
