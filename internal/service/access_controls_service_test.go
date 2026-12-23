@@ -242,3 +242,38 @@ func TestAccessControlsService(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, &model.App{Config: model.AppConfig{Domain: "bar.example.com"}}, app)
 }
+
+func TestAccessControlsServiceMultiDomain(t *testing.T) {
+	log := logger.NewLogger().WithTestConfig()
+	log.Init()
+
+	_, runtime := test.CreateTestConfigs(t)
+	resolver, err := model.NewAppURLResolver([]string{
+		"https://auth.example.com",
+		"https://auth.example.net",
+	}, true)
+	require.NoError(t, err)
+	runtime.AppURLResolver = resolver
+	runtime.CookieDomain = resolver.Default().CookieDomain
+
+	acls := NewAccessControlsService(AccessControlServiceInput{
+		Log:     log,
+		Runtime: &runtime,
+		Config:  &model.Config{},
+		LabelProvider: newMockProvider(map[string]model.App{
+			"app": {Config: model.AppConfig{Domain: "app.example.net"}},
+		}, false),
+	})
+
+	// A protected resource under the second configured root domain must pass
+	// the cookie-domain check and resolve its ACLs.
+	app, err := acls.GetAccessControls("app.example.net")
+	require.NoError(t, err)
+	require.NotNil(t, app)
+	assert.Equal(t, "app.example.net", app.Config.Domain)
+
+	// Unconfigured root domains are still rejected.
+	_, err = acls.GetAccessControls("app.example.org")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "domain does not match cookie domain")
+}

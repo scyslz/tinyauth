@@ -59,6 +59,29 @@ func normalizeDomain(domain string) string {
 	return strings.ToLower(domain)
 }
 
+func (service *AccessControlsService) matchesCookieDomain(domain string) bool {
+	matches := func(cookieDomain string) bool {
+		cookieDomain = strings.ToLower(strings.TrimRight(cookieDomain, "."))
+		if cookieDomain == "" {
+			return false
+		}
+		return domain == cookieDomain || strings.HasSuffix(domain, "."+cookieDomain)
+	}
+
+	if matches(service.runtime.CookieDomain) {
+		return true
+	}
+	// Multi-domain: each configured app URL has its own cookie domain.
+	if resolver := service.runtime.AppURLResolver; resolver != nil {
+		for _, ctx := range resolver.All() {
+			if matches(ctx.CookieDomain) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (service *AccessControlsService) getACLs(domain string, lookup func(locator func(name string, app *model.App)) error) (*model.App, error) {
 	if !ensureAscii(domain) {
 		return nil, errors.New("domain contains non-ascii characters")
@@ -66,7 +89,7 @@ func (service *AccessControlsService) getACLs(domain string, lookup func(locator
 
 	normalizedDomain := normalizeDomain(domain)
 
-	if !strings.HasSuffix(normalizedDomain, "."+service.runtime.CookieDomain) && normalizedDomain != service.runtime.CookieDomain {
+	if !service.matchesCookieDomain(normalizedDomain) {
 		return nil, fmt.Errorf("domain does not match cookie domain, expected %s (or a subdomain), got %s", service.runtime.CookieDomain, domain)
 	}
 
