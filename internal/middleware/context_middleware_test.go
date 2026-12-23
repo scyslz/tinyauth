@@ -568,3 +568,85 @@ func TestContextMiddleware_LinkedLocalIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestContextMiddlewareForwardAuthMultiDomain(t *testing.T) {
+	log := logger.NewLogger().WithTestConfig()
+	log.Init()
+
+	cfg, runtime := test.CreateTestConfigs(t)
+	resolver, err := model.NewAppURLResolver([]string{
+		"https://auth.example.com",
+		"https://auth.example.net",
+	}, true)
+	require.NoError(t, err)
+	runtime.AppURLResolver = resolver
+	runtime.AppURL = resolver.Default().AppURL
+	runtime.CookieDomain = resolver.Default().CookieDomain
+	runtime.SessionCookieName = resolver.Default().SessionCookieName
+
+	ctx := context.TODO()
+	dg := ding.New(ctx)
+	tdb, err := test.NewTestDatabase()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tdb.Close() })
+
+	storeFactory := service.NewStoreFactory(service.StoreFactoryInput{
+		DatabaseType: model.DatabaseTypeSQLite,
+		Database:     tdb.DB(),
+	})
+	policyEngine, err := service.NewPolicyEngine(service.PolicyEngineInput{Log: log, Config: &cfg})
+	require.NoError(t, err)
+	broker := service.NewOAuthBrokerService(service.OAuthBrokerServiceInput{Log: log, Runtime: &runtime, Ctx: ctx, Ding: dg})
+	authService, err := service.NewAuthService(service.AuthServiceInput{
+		Log: log, Config: &cfg, Runtime: &runtime, Ding: dg, PolicyEngine: policyEngine,
+	})
+	require.NoError(t, err)
+	identitySvc, err := service.NewIdentityService(service.IdentityServiceInput{StoreFactory: storeFactory, Config: &cfg, Runtime: &runtime})
+	require.NoError(t, err)
+	sessionSvc := service.NewSessionsService(service.SessionsServiceInput{StoreFactory: storeFactory, Identity: identitySvc, Config: &cfg, Runtime: &runtime})
+
+	ident, err := identitySvc.Store(ctx, service.StoreIdentityParams{
+		Username: "testuser", Email: "testuser@example.com", Name: "Test User",
+		ProviderID: "local", ProviderType: model.ProviderLocal, ProviderUserID: "local:testuser",
+	})
+	require.NoError(t, err)
+	sess, err := sessionSvc.Create(ctx, ident.UUID, model.SessionContext{})
+	require.NoError(t, err)
+
+	contextMiddleware := NewContextMiddleware(ContextMiddlewareInput{
+		Log: log, RuntimeConfig: &runtime, AuthService: authService,
+		BrokerService: broker, Identity: identitySvc, Session: sessionSvc,
+	})
+
+	// Forward-auth subrequest: Host is the internal proxy, X-Original-URL
+	// carries the protected resource on the secondary domain. The session
+	// cookie was issued for the secondary domain and must be read by name.
+	secondDomainCookie := ""
+	for _, c := range resolver.All() {
+		if c.AppURL == "https://auth.example.net" {
+			secondDomainCookie = c.SessionCookieName
+		}
+	}
+	require.NotEmpty(t, secondDomainCookie)
+
+	var captured *model.UserContext
+	router := gin.New()
+	router.Use(contextMiddleware.Middleware())
+	router.GET("/api/auth/nginx", func(c *gin.Context) {
+		if v, ok := c.Get("context"); ok {
+			captured, _ = v.(*model.UserContext)
+		}
+		c.Status(http.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/auth/nginx", nil)
+	req.Host = "tinyauth:3000"
+	req.Header.Set("X-Original-URL", "https://81.fast.example.net/")
+	req.AddCookie(&http.Cookie{Name: secondDomainCookie, Value: sess.UUID})
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotNil(t, captured, "session cookie of the secondary domain should authenticate the forward-auth request")
+	assert.Equal(t, "testuser", captured.GetUsername())
+}
